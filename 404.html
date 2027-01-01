@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="refresh" content="3; url=./index.html">
+  <title>404 — Off Trail | APEX DH-29</title>
+  <style>
+    :root {
+      --bg: #0c060c;
+      --card: rgba(24, 10, 22, 0.92);
+      --border: rgba(255, 79, 163, 0.45);
+      --pink: #ff4fa3;
+      --pink-bright: #ff80bf;
+      --text: #f9eaf2;
+      --muted: #b89aa8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 79, 163, 0.16), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(168, 28, 108, 0.18), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      text-align: center;
+    }
+
+    .panel {
+      width: 100%;
+      max-width: 460px;
+      padding: 40px 32px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow:
+        0 0 40px rgba(255, 79, 163, 0.14),
+        0 20px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .badge {
+      display: inline-block;
+      margin-bottom: 14px;
+      padding: 4px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--pink-bright);
+      border: 1px solid rgba(255, 128, 191, 0.4);
+      border-radius: 999px;
+      background: rgba(255, 79, 163, 0.1);
+    }
+
+    h1 {
+      font-size: 64px;
+      line-height: 1;
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      color: var(--pink);
+      text-shadow: 0 0 24px rgba(255, 79, 163, 0.45);
+      margin-bottom: 12px;
+    }
+
+    p {
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--muted);
+      margin-bottom: 26px;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 13px 28px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #ff4fa3, #c92678);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-decoration: none;
+      box-shadow: 0 6px 22px rgba(255, 79, 163, 0.35);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .btn:hover,
+    .btn:focus-visible {
+      transform: translateY(-1px);
+      filter: brightness(1.1);
+    }
+
+    .note {
+      margin-top: 18px;
+      margin-bottom: 0;
+      font-size: 12px;
+      color: #8f7280;
+    }
+  </style>
+  <script>
+    (function () {
+      var target = "./index.html";
+      window.setTimeout(function () {
+        window.location.replace(target);
+      }, 2500);
+    })();
+  </script>
+</head>
+<body>
+  <main class="panel">
+    <div class="badge">APEX DH-29 // Roseline Stage</div>
+    <h1>404</h1>
+    <p>You rode off the course. Redirecting you back to the start gate…</p>
+    <a class="btn" href="./index.html">Back to Start Gate</a>
+    <p class="note">If nothing happens, click the button above.</p>
+  </main>
+</body>
+</html>

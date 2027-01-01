@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="APEX DH-29 // Roseline Stage — хардкорный 3D даунхилл MTB в браузере. 100% офлайн, Three.js, 3 альпийские трассы, физика подвески, IK-райдер с рэгдоллом и процедурный звук." />
+  <meta property="og:title" content="APEX DH-29 // Roseline Stage — Скоростной спуск MTB 3D" />
+  <meta property="og:description" content="Хардкорный 3D даунхилл MTB прямо в браузере: 3 трассы, честный памп, раздельное торможение, развилки A-Line / B-Line, физика подвески и процедурный звук." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0d14'/%3E%3Cpath d='M8 46L23 20l9 14 7-10 17 22H8z' fill='%23161b26' stroke='%23e04a82' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cpath d='M23 20l5 8-3 3-6-5 4-6z' fill='%23e04a82' opacity='0.85'/%3E%3Ctext x='32' y='54' text-anchor='middle' font-family='Inter,Arial,sans-serif' font-weight='900' font-size='20' letter-spacing='1' fill='%23f5f7fa'%3E29%3C/text%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0d14'/%3E%3Cpath d='M8 46L23 20l9 14 7-10 17 22H8z' fill='%23161b26' stroke='%23e04a82' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cpath d='M23 20l5 8-3 3-6-5 4-6z' fill='%23e04a82' opacity='0.85'/%3E%3Ctext x='32' y='54' text-anchor='middle' font-family='Inter,Arial,sans-serif' font-weight='900' font-size='20' letter-spacing='1' fill='%23f5f7fa'%3E29%3C/text%3E%3C/svg%3E" />
+  <title>APEX DH-29 — Скоростной спуск MTB 3D</title>
+  <link rel="stylesheet" href="./ui-pink.css" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b0e14;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    #game-canvas-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    #game-canvas-wrap canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* Instant 0ms Motorsport Loading Screen */
+    #apex-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 20px;
+      background:
+        radial-gradient(ellipse 68% 58% at 50% 42%, rgba(224, 74, 130, 0.16) 0%, rgba(11, 14, 20, 0) 70%),
+        linear-gradient(180deg, #0b0e14 0%, #10151f 100%);
+      color: #f5f7fa;
+      text-align: center;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 420ms ease, visibility 420ms ease;
+      box-sizing: border-box;
+    }
+    #apex-loader.is-hiding {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .apex-loader-core {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: min(380px, 88vw);
+    }
+    .apex-loader-ring-wrap {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .apex-loader-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.12);
+      border-top-color: #e04a82;
+      border-right-color: rgba(224, 74, 130, 0.45);
+      animation: apex-loader-spin 1.05s linear infinite;
+    }
+    .apex-loader-ring-inner {
+      position: absolute;
+      inset: 10px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.08);
+      border-bottom-color: rgba(242, 162, 191, 0.72);
+      animation: apex-loader-spin-rev 1.8s linear infinite;
+    }
+    .apex-loader-icon {
+      width: 24px;
+      height: 24px;
+      color: #f5f7fa;
+      opacity: 0.92;
+    }
+    .apex-loader-kicker {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(232, 237, 243, 0.74);
+      margin-bottom: 8px;
+    }
+    .apex-loader-title {
+      margin: 0;
+      font-size: clamp(28px, 6.2vw, 44px);
+      font-weight: 900;
+      line-height: 0.96;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #f5f7fa;
+      text-shadow: 0 3px 16px rgba(0, 0, 0, 0.55);
+    }
+    .apex-loader-title span {
+      color: #e04a82;
+    }
+    .apex-loader-sub {
+      margin: 8px 0 22px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #e86998;
+    }
+    .apex-loader-track {
+      position: relative;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .apex-loader-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #c93b72 0%, #e04a82 65%, #f2a2bf 100%);
+      transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: width;
+    }
+    .apex-loader-meta {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 10px;
+      font-size: 12px;
+    }
+    .apex-loader-status {
+      color: rgba(232, 237, 243, 0.84);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: left;
+    }
+    .apex-loader-pct {
+      font-family: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #f5f7fa;
+      flex: 0 0 auto;
+    }
+    .apex-loader-tip {
+      position: absolute;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      left: 20px;
+      right: 20px;
+      margin: 0 auto;
+      max-width: 480px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: rgba(188, 198, 210, 0.72);
+      letter-spacing: 0.02em;
+    }
+    .apex-loader-tip strong {
+      color: #e86998;
+      font-weight: 700;
+    }
+    @keyframes apex-loader-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes apex-loader-spin-rev {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+    @media (max-height: 460px) {
+      .apex-loader-ring-wrap {
+        width: 44px;
+        height: 44px;
+        margin-bottom: 10px;
+      }
+      .apex-loader-icon {
+        width: 19px;
+        height: 19px;
+      }
+      .apex-loader-sub {
+        margin: 5px 0 14px;
+      }
+      .apex-loader-tip {
+        bottom: max(10px, env(safe-area-inset-bottom));
+        font-size: 10px;
+      }
+    }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="apex-loader" role="status" aria-live="polite" aria-label="Загрузка APEX DH-29">
+    <div class="apex-loader-core">
+      <div class="apex-loader-ring-wrap" aria-hidden="true">
+        <div class="apex-loader-ring"></div>
+        <div class="apex-loader-ring-inner"></div>
+        <svg class="apex-loader-icon" viewBox="0 0 32 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="7.5" cy="17.5" r="4.6" stroke="currentColor" stroke-width="2"/>
+          <circle cx="24.5" cy="17.5" r="4.6" stroke="currentColor" stroke-width="2"/>
+          <path d="M7.5 17.5L13.5 9.5H20.5L24.5 17.5M13.5 9.5L16.5 17.5H7.5M19.5 6.5H23M16.5 17.5L20.5 9.5" stroke="#e04a82" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="15" cy="5.2" r="2" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="apex-loader-kicker">UCI ДАУНХИЛЛ ТЕЛЕМЕТРИЯ</div>
+      <h1 class="apex-loader-title">APEX <span>DH-29</span></h1>
+      <div class="apex-loader-sub">АЛЬПЫ // СКОРОСТНОЙ СПУСК</div>
+      <div class="apex-loader-track" aria-hidden="true">
+        <div id="apex-loader-fill" class="apex-loader-fill"></div>
+      </div>
+      <div class="apex-loader-meta">
+        <span id="apex-loader-status" class="apex-loader-status">Инициализация движка...</span>
+        <span id="apex-loader-pct" class="apex-loader-pct">0%</span>
+      </div>
+    </div>
+    <p id="apex-loader-tip" class="apex-loader-tip"><strong>Совет:</strong> удерживайте C / Ctrl на волнах и приземлениях, чтобы накачивать скорость (памп).</p>
+  </div>
+
+  <div id="game-canvas-wrap"></div>
+
+  <script>
+    (function () {
+      var loaderEl = document.getElementById('apex-loader');
+      var fillEl = document.getElementById('apex-loader-fill');
+      var pctEl = document.getElementById('apex-loader-pct');
+      var statusEl = document.getElementById('apex-loader-status');
+      var tipEl = document.getElementById('apex-loader-tip');
+      var hideTimer = null;
+      var hidden = false;
+
+      var tips = [
+        'удерживайте C / Ctrl на волнах и приземлениях, чтобы накачивать скорость (памп).',
+        'нажмите Shift в повороте для контролируемого заноса в контруклоне.',
+        'раннее нажатие Space перед вылетом заряжает прыжок для чистого перелёта.',
+        'на телефоне включите «Авто-газ», чтобы сосредоточиться на траектории и прыжках.'
+      ];
+      if (tipEl) {
+        var idx = Math.floor(Math.random() * tips.length);
+        tipEl.innerHTML = '<strong>Совет:</strong> ' + tips[idx];
+      }
+
+      window.__APEX_DH_LOADER__ = {
+        setProgress: function (pct, label) {
+          if (hidden || !loaderEl) return;
+          var n = Number(pct);
+          if (!isFinite(n)) n = 0;
+          if (n < 0) n = 0;
+          if (n > 100) n = 100;
+          if (fillEl) fillEl.style.width = n.toFixed(1) + '%';
+          if (pctEl) pctEl.textContent = Math.round(n) + '%';
+          if (typeof label === 'string' && label && statusEl) {
+            statusEl.textContent = label;
+          }
+        },
+        hide: function () {
+          if (hidden || !loaderEl) return;
+          hidden = true;
+          if (fillEl) fillEl.style.width = '100%';
+          if (pctEl) pctEl.textContent = '100%';
+          loaderEl.classList.add('is-hiding');
+          if (hideTimer) clearTimeout(hideTimer);
+          hideTimer = setTimeout(function () {
+            if (loaderEl && loaderEl.parentNode) {
+              loaderEl.style.display = 'none';
+            }
+          }, 480);
+        }
+      };
+
+      var shown = false;
+      function showBootFallback(title, detail) {
+        if (shown) return;
+        shown = true;
+        if (loaderEl) {
+          hidden = true;
+          loaderEl.style.display = 'none';
+        }
+        var host = document.getElementById('game-canvas-wrap') || document.body;
+        if (!host) return;
+        var overlay = document.createElement('div');
+        overlay.setAttribute('role', 'alert');
+        overlay.style.cssText =
+          'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;' +
+          'background:#0b0e14;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;text-align:center;z-index:10000;';
+        var card = document.createElement('div');
+        card.style.cssText =
+          'max-width:440px;padding:24px;border:1px solid rgba(224,74,130,0.48);border-radius:10px;' +
+          'background:rgba(16,20,26,0.96);box-shadow:0 16px 48px rgba(0,0,0,0.55);';
+        var h2 = document.createElement('h2');
+        h2.style.cssText = 'margin:0 0 10px;color:#e04a82;font-size:20px;font-weight:800;';
+        h2.textContent = title || 'APEX DH-29 — Ошибка загрузки';
+        var p = document.createElement('p');
+        p.style.cssText = 'margin:0 0 16px;color:#cbd5e1;font-size:14px;line-height:1.5;word-break:break-word;';
+        p.textContent = detail || 'Не удалось загрузить игровые модули или инициализировать WebGL.';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.style.cssText =
+          'padding:10px 18px;border:1px solid rgba(255,255,255,0.24);border-radius:6px;' +
+          'background:#e04a82;color:#fff;font-size:14px;font-weight:700;cursor:pointer;';
+        btn.textContent = 'Обновить страницу';
+        btn.addEventListener('click', function () {
+          window.location.reload();
+        });
+        card.appendChild(h2);
+        card.appendChild(p);
+        card.appendChild(btn);
+        overlay.appendChild(card);
+        host.appendChild(overlay);
+      }
+
+      window.__APEX_SHOW_FATAL__ = showBootFallback;
+
+      window.addEventListener('error', function (ev) {
+        if (window.__APEX_DH_BOOTED__) return;
+        var target = ev && ev.target;
+        if (target && target.tagName === 'SCRIPT') {
+          showBootFallback(
+            'APEX DH-29 — Ошибка загрузки модулей',
+            'Не удалось загрузить ES-модуль игры. Проверьте, что игра открыта через локальный сервер и файлы ./vendor/three доступны.'
+          );
+          return;
+        }
+        var msg = (ev && ev.message) ? String(ev.message) : 'Неизвестная ошибка при запуске.';
+        showBootFallback('APEX DH-29 — Ошибка запуска', msg);
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        if (window.__APEX_DH_BOOTED__) return;
+        var reason = ev && ev.reason;
+        var msg = reason && reason.message ? String(reason.message) : String(reason || 'Ошибка загрузки ресурса.');
+        showBootFallback('APEX DH-29 — Ошибка запуска', msg);
+      });
+    })();
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
