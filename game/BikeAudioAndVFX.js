@@ -2730,6 +2730,219 @@ export class BikeAudioAndVFX {
   }
 
   // ═══════════════════════════════════════════════════════════════
+  //  v49 INTERACTIVE TRAIL DETAILS FOLEY (Zero-GC procedural SFX)
+  // ═══════════════════════════════════════════════════════════════
+
+  /**
+   * Crisp dry pine branch crack — dual short high-passed noise crack bursts
+   * (8ms + 18ms delayed secondary splinter snap) + resonant woody bandpass thwack (680Hz -> 240Hz).
+   * @param {number} [intensity=0.85]
+   */
+  playBranchSnap(intensity = 0.85) {
+    if (!this._ctx || !this._masterGain || this._muted || this._sfxVolume <= 0.001 || this._ctx.state !== 'running') return;
+    try {
+      const ctx = this._ctx;
+      const now = ctx.currentTime;
+      const level = clamp(Number.isFinite(Number(intensity)) ? Number(intensity) : 0.85, 0.1, 1.5);
+      const amp = level * this._sfxVolume;
+      const jitter = 0.92 + Math.random() * 0.16;
+
+      // 1. Dual short high-passed noise crack bursts (primary 8ms + delayed 18ms splinter snap)
+      if (this._whiteBuffer) {
+        const bufDur = this._whiteBuffer.duration || 1.5;
+        const maxOffset = Math.max(0, bufDur - 0.05);
+
+        // Primary crack (8ms)
+        const s1 = ctx.createBufferSource();
+        s1.buffer = this._whiteBuffer;
+        const hp1 = ctx.createBiquadFilter();
+        hp1.type = 'highpass';
+        hp1.frequency.setValueAtTime(1900 * jitter, now);
+        hp1.Q.setValueAtTime(1.1, now);
+        const g1 = ctx.createGain();
+        g1.gain.setValueAtTime(0.001, now);
+        g1.gain.linearRampToValueAtTime(clamp(0.26 * amp, 0.02, 0.34), now + 0.001);
+        g1.gain.exponentialRampToValueAtTime(0.001, now + 0.009);
+        s1.connect(hp1);
+        hp1.connect(g1);
+        g1.connect(this._masterGain);
+        if (this._reverbSend) g1.connect(this._reverbSend);
+        this._bindAutoDisconnect(s1, [hp1, g1]);
+        s1.start(now, Math.random() * maxOffset, 0.012);
+
+        // Secondary splinter snap (18ms delay)
+        const t2 = now + 0.018;
+        const s2 = ctx.createBufferSource();
+        s2.buffer = this._whiteBuffer;
+        const hp2 = ctx.createBiquadFilter();
+        hp2.type = 'highpass';
+        hp2.frequency.setValueAtTime(2450 * jitter, t2);
+        hp2.Q.setValueAtTime(1.4, t2);
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.001, t2);
+        g2.gain.linearRampToValueAtTime(clamp(0.18 * amp, 0.015, 0.25), t2 + 0.001);
+        g2.gain.exponentialRampToValueAtTime(0.001, t2 + 0.015);
+        s2.connect(hp2);
+        hp2.connect(g2);
+        g2.connect(this._masterGain);
+        if (this._reverbSend) g2.connect(this._reverbSend);
+        this._bindAutoDisconnect(s2, [hp2, g2]);
+        s2.start(t2, Math.random() * maxOffset, 0.018);
+      }
+
+      // 2. Resonant woody bandpass thwack (680Hz -> 240Hz)
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const oGain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(680 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(240 * jitter, now + 0.036);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(460 * jitter, now);
+      bp.Q.setValueAtTime(3.2, now);
+      oGain.gain.setValueAtTime(0.001, now);
+      oGain.gain.linearRampToValueAtTime(clamp(0.16 * amp, 0.015, 0.22), now + 0.002);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+      osc.connect(bp);
+      bp.connect(oGain);
+      oGain.connect(this._masterGain);
+      if (this._reverbSend) oGain.connect(this._reverbSend);
+      this._bindAutoDisconnect(osc, [bp, oGain]);
+      osc.start(now);
+      osc.stop(now + 0.048);
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  /**
+   * Crisp alpine slate/granite stone clack & tumbling rattle — 2–3 short metallic-stony
+   * bandpass impulses (1400–2800Hz, 12–25ms decay) scaled by intensity.
+   * @param {number} [intensity=0.7]
+   */
+  playRockClatter(intensity = 0.7) {
+    if (!this._ctx || !this._masterGain || this._muted || this._sfxVolume <= 0.001 || this._ctx.state !== 'running') return;
+    if (!this._whiteBuffer) return;
+    try {
+      const ctx = this._ctx;
+      const now = ctx.currentTime;
+      const level = clamp(Number.isFinite(Number(intensity)) ? Number(intensity) : 0.7, 0.1, 1.5);
+      const amp = level * this._sfxVolume;
+      const count = level >= 0.55 ? 3 : 2;
+      const bufDur = this._whiteBuffer.duration || 1.5;
+      const maxOffset = Math.max(0, bufDur - 0.05);
+
+      let offsetSec = 0;
+      for (let i = 0; i < count; i++) {
+        if (i > 0) offsetSec += 0.028 + Math.random() * 0.022;
+        const t0 = now + offsetSec;
+        const decay = 0.012 + Math.random() * 0.013; // 12–25ms
+        const freq = 1400 + Math.random() * 1400; // 1400–2800Hz
+        const bounceGain = i === 0 ? 1.0 : i === 1 ? 0.62 : 0.38;
+
+        const src = ctx.createBufferSource();
+        src.buffer = this._whiteBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(freq, t0);
+        bp.Q.setValueAtTime(5.5 + Math.random() * 2.5, t0);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(clamp(0.24 * amp * bounceGain, 0.012, 0.30), t0 + 0.0015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + decay);
+
+        src.connect(bp);
+        bp.connect(gain);
+        gain.connect(this._masterGain);
+        if (this._reverbSend) gain.connect(this._reverbSend);
+        this._bindAutoDisconnect(src, [bp, gain]);
+        src.start(t0, Math.random() * maxOffset, decay + 0.006);
+      }
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  /**
+   * Subtle low-frequency weathered cedar timber groan/creak (110–190Hz pitch-modulated
+   * filtered saw/noise burst) triggered softly when creakIntensity > 0.18 with a ~0.22s cooldown.
+   * @param {number} creakIntensity
+   * @param {number} dt
+   */
+  updateBridgeCreak(creakIntensity, dt) {
+    const safeDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : 0.016;
+    const nextCd = (this._bridgeCreakCooldown || 0) - safeDt;
+    this._bridgeCreakCooldown = nextCd > 0 ? nextCd : 0;
+
+    if (!Number.isFinite(creakIntensity) || creakIntensity <= 0.18 || this._bridgeCreakCooldown > 0) return;
+    if (!this._ctx || !this._masterGain || this._muted || this._sfxVolume <= 0.001 || this._ctx.state !== 'running') return;
+
+    this._bridgeCreakCooldown = 0.22 + Math.random() * 0.08;
+
+    try {
+      const ctx = this._ctx;
+      const now = ctx.currentTime;
+      const level = clamp((creakIntensity - 0.18) / 0.82, 0.05, 1.0);
+      const amp = level * this._sfxVolume;
+      const startFreq = 110 + Math.random() * 55; // 110–165Hz
+      const peakFreq = clamp(startFreq * (1.14 + Math.random() * 0.16), 125, 190);
+      const dur = 0.14 + Math.random() * 0.07;
+
+      // 1. Pitch-modulated filtered sawtooth timber groan (110–190Hz)
+      const osc = ctx.createOscillator();
+      const filt = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.linearRampToValueAtTime(peakFreq, now + dur * 0.42);
+      osc.frequency.exponentialRampToValueAtTime(startFreq * 0.92, now + dur);
+
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(startFreq * 1.45, now);
+      filt.frequency.linearRampToValueAtTime(peakFreq * 1.5, now + dur * 0.45);
+      filt.Q.setValueAtTime(4.2, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(clamp(0.065 * amp, 0.008, 0.09), now + dur * 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(this._masterGain);
+      if (this._reverbSend) gain.connect(this._reverbSend);
+      this._bindAutoDisconnect(osc, [filt, gain]);
+      osc.start(now);
+      osc.stop(now + dur + 0.015);
+
+      // 2. Soft low-mid fibrous cedar friction noise burst
+      const noiseBuf = this._pinkBuffer || this._whiteBuffer;
+      if (noiseBuf) {
+        const bufDur = noiseBuf.duration || 1.5;
+        const maxOffset = Math.max(0, bufDur - dur - 0.05);
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuf;
+        const nFilt = ctx.createBiquadFilter();
+        nFilt.type = 'bandpass';
+        nFilt.frequency.setValueAtTime(185 + Math.random() * 85, now);
+        nFilt.Q.setValueAtTime(2.8, now);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(clamp(0.04 * amp, 0.005, 0.06), now + dur * 0.3);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        src.connect(nFilt);
+        nFilt.connect(nGain);
+        nGain.connect(this._masterGain);
+        if (this._reverbSend) nGain.connect(this._reverbSend);
+        this._bindAutoDisconnect(src, [nFilt, nGain]);
+        src.start(now, Math.random() * maxOffset, dur + 0.01);
+      }
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════
   //  STATE EXTRACTION (Null-safe for any BikePhysicsEngine snapshot)
   // ═══════════════════════════════════════════════════════════════
   _parseState(state) {

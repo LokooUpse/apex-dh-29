@@ -27,6 +27,8 @@ import { TrailDustSprayVFX } from './game/TrailDustSprayVFX.js';
 import { TrailAtmosphereVFX } from './game/TrailAtmosphereVFX.js';
 import { BikeImpactVFX } from './game/BikeImpactVFX.js';
 import { GhostReplaySystem } from './game/GhostReplaySystem.js';
+import { V49WorldManager } from './game/V49WorldManager.js';
+import { TVReplayController } from './game/TVReplayController.js';
 import { buildCourseTapeLayout } from './game/CourseTapeLayout.js';
 import { createCourseTapeAssets } from './game/CourseTapeAssets.js';
 import { CourseTapeSystem } from './game/CourseTapePhysics.js';
@@ -36,6 +38,8 @@ import * as TrackCatalog from './game/TrackCatalog.js';
 import { TRACK_CATALOG, DEFAULT_TRACK_ID, getTrackConfig } from './game/TrackCatalog.js';
 import { createAlpineBirds } from './game/AlpineBirdsModule.js';
 import { createPhotoModeController } from './game/PhotoModeController.js';
+import { createTrailSkidMarks } from './game/TrailSkidMarksVFX.js';
+import { createVisorSplatterVFX } from './game/VisorSplatterVFX.js';
 
 const SUN_DIR = new THREE.Vector3(0.58, 0.28, 0.76).normalize();
 const ALPINE_FOG_HEX = '#c4aea8';
@@ -399,8 +403,15 @@ async function initGame() {
   let dustVfx = null;
   let atmosphereVfx = null;
   let impactVfx = null;
+  let trailSkidMarks = null;
+  let visorSplatter = null;
+  let _visorMudCd = 0;
+  let _visorDustCd = 0;
+  let _visorWaterCd = 0;
   let alpineBirds = null;
   let photoMode = null;
+  let v49World = null;
+  let tvReplay = null;
   let ui = null;
 
   let gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'finished'
@@ -764,6 +775,10 @@ async function initGame() {
       if (alpineBirds.group) scene.remove(alpineBirds.group);
       alpineBirds = null;
     }
+    if (v49World) {
+      v49World.dispose?.();
+      v49World = null;
+    }
     if (backdrop) {
       disposeTrackGroupNonSharedGeometries(backdrop.group, sharedAssetGeometries);
       backdrop.dispose?.();
@@ -788,6 +803,8 @@ async function initGame() {
     atmosphereVfx?.reset?.();
     dustVfx?.reset?.();
     impactVfx?.reset?.();
+    trailSkidMarks?.reset?.();
+    visorSplatter?.clear?.();
     bottomOutHitstopTimer = 0;
     bottomOutHitstopCooldown = 0;
     landingPulseCooldown = 0;
@@ -836,6 +853,11 @@ async function initGame() {
     alpineBirds = createAlpineBirds(THREE, { quality: currentQuality });
     if (alpineBirds?.group) {
       scene.add(alpineBirds.group);
+    }
+    try {
+      v49World = new V49WorldManager(THREE, scene, track, { quality: currentQuality });
+    } catch (e) {
+      console.error('[v49World] init error:', e);
     }
 
     // 5. Sync atmosphere lighting, fog, sky dome, sun direction & IBL
@@ -904,10 +926,13 @@ async function initGame() {
       scenery?.setShadowQuality?.(currentQuality);
       courseTapeSystem?.setShadowQuality?.(currentQuality);
       atmosphereVfx?.setQuality?.(currentQuality);
+      trailSkidMarks?.setQuality?.(currentQuality);
+      visorSplatter?.setQuality?.(currentQuality);
     }
 
     if (ui) {
-      applySettings(ui.getSettings?.());
+      ui.setOnTVReplay?.(() => enterTVReplay());
+    applySettings(ui.getSettings?.());
       ui.setActiveTrack?.(cfg, ghostSystem?.getSavedPBTime?.(cfg.id));
       refreshTrackRecordsAndPace();
     }
@@ -1052,6 +1077,13 @@ async function initGame() {
     pixelRatio: initialDpr,
     getGroundHeight: dynamicGetTerrainHeight,
     sunDirection: SUN_DIR,
+  });
+  trailSkidMarks = createTrailSkidMarks(THREE, { quality: currentQuality });
+  scene.add(trailSkidMarks.mesh);
+  visorSplatter = createVisorSplatterVFX({
+    quality: currentQuality,
+    zIndex: '4',
+    fpvActive: false,
   });
 
   const _photoTargetPos = new THREE.Vector3();
@@ -1315,6 +1347,94 @@ async function initGame() {
     bikeRig.group.rotation.set(-slopePitch, yaw, 0, 'YXZ');
   }
 
+  const _skidNormalTmp = new THREE.Vector3(0, 1, 0);
+  function sampleTerrainNormal(x, z, out) {
+    const e = 0.08;
+    const hL = sampleGroundY(x - e, z);
+    const hR = sampleGroundY(x + e, z);
+    const hD = sampleGroundY(x, z - e);
+    const hU = sampleGroundY(x, z + e);
+    return out.set(hL - hR, 2 * e, hD - hU).normalize();
+  }
+
+  function updateV48Vfx(dt, st) {
+    const safeDt = dt > 0 && dt < 0.25 ? dt : 0.016;
+    if (_visorMudCd > 0) _visorMudCd = Math.max(0, _visorMudCd - safeDt);
+    if (_visorDustCd > 0) _visorDustCd = Math.max(0, _visorDustCd - safeDt);
+    if (_visorWaterCd > 0) _visorWaterCd = Math.max(0, _visorWaterCd - safeDt);
+
+    const isPhoto = Boolean(photoMode && photoMode.isActive?.());
+    const ragActive = Boolean(ragdollSystem && ragdollSystem.isActive?.());
+    const liveFpv = gameState === 'playing' && cameraMode === 'fpv' && !ragActive && !isPhoto;
+
+    // 1. Single-track 3D sculpted MTB rear-tire skid marks
+    if (trailSkidMarks) {
+      if (st && gameState === 'playing' && st.isGrounded && !st.crashed && !ragActive) {
+        const speedKmh = Number(st.speedKmh) || 0;
+        const rearBrake = Number(st.rearBrake) || 0;
+        const slipAbs = Math.abs(Number(st.rearSlipAngle) || 0);
+        const bermCarve = Number(st.bermCarveIntensity) || 0;
+        const landImp = Number(st.landingImpact) || 0;
+        const isCarving =
+          speedKmh > 10 &&
+          (rearBrake > 0.28 || slipAbs > 0.075 || bermCarve > 0.22 || landImp > 0.35);
+
+        if (isCarving) {
+          const yaw = st.yaw || 0;
+          const dirX = Math.sin(yaw);
+          const dirZ = Math.cos(yaw);
+          // Rear wheel contact patch (single MTB track, 0.64m behind bike center)
+          const rx = st.x - dirX * 0.64;
+          const rz = st.z - dirZ * 0.64;
+          const ry = sampleGroundY(rx, rz);
+          const n = sampleTerrainNormal(rx, rz, _skidNormalTmp);
+          const slipRatio = Math.max(0, Math.min(1, slipAbs * 2.4 + bermCarve * 0.55));
+          const intensity = Math.max(
+            0.35,
+            Math.min(1.0, Math.max(rearBrake, slipRatio, bermCarve, landImp))
+          );
+          trailSkidMarks.addPoint(rx, ry, rz, n.x, n.y, n.z, dirX, dirZ, intensity, slipRatio, 0.14);
+        } else {
+          trailSkidMarks.endStrip();
+        }
+      } else {
+        trailSkidMarks.endStrip();
+      }
+      trailSkidMarks.update(safeDt);
+    }
+
+    // 2. FPV Visor mud, alpine dust & refractive water droplets
+    if (visorSplatter) {
+      visorSplatter.setFpvActive(liveFpv);
+      if (liveFpv && st && !st.crashed) {
+        const speedKmh = Number(st.speedKmh) || 0;
+        const rearBrake = Number(st.rearBrake) || 0;
+        const slipAbs = Math.abs(Number(st.rearSlipAngle) || 0);
+        const bermCarve = Number(st.bermCarveIntensity) || 0;
+        const roostFactor = Math.max(rearBrake * 0.85, slipAbs * 2.2, bermCarve);
+        const surf = st.surface || 'dirt';
+
+        // Organic mud/loam kicks when carving berms or braking hard at speed
+        if (st.isGrounded && speedKmh > 28 && roostFactor > 0.35 && _visorMudCd <= 0) {
+          const pwr = Math.min(1, roostFactor * (speedKmh / 65));
+          visorSplatter.emitMudSplatter(pwr, pwr > 0.65 ? 2 : 1);
+          _visorMudCd = 0.65 + (1 - pwr) * 0.85;
+        }
+        // Subtle alpine dust veil at high speed on dry trail
+        if (st.isGrounded && speedKmh > 46 && _visorDustCd <= 0) {
+          visorSplatter.emitDustVeil(Math.min(1, (speedKmh - 42) / 48) * 0.55);
+          _visorDustCd = 1.65;
+        }
+        // Occasional crisp mountain mist / creek water droplets at high speed
+        if (speedKmh > 38 && _visorWaterCd <= 0 && (surf === 'mud' || surf === 'wet' || bermCarve > 0.45)) {
+          visorSplatter.emitWaterSpray(0.55, 2);
+          _visorWaterCd = 2.4;
+        }
+      }
+      visorSplatter.update(safeDt, st ? (Number(st.speedKmh) || 0) : 0);
+    }
+  }
+
   function processV21ImpactTelemetry(dt, st) {
     if (bottomOutHitstopTimer > 0) bottomOutHitstopTimer = Math.max(0, bottomOutHitstopTimer - dt);
     if (bottomOutHitstopCooldown > 0) bottomOutHitstopCooldown = Math.max(0, bottomOutHitstopCooldown - dt);
@@ -1333,6 +1453,10 @@ async function initGame() {
     if (bottomOut > 0.35 && landingPulseCooldown <= 0) {
       const clampedPulse = Math.max(0, Math.min(1, bottomOut));
       postProcess?.triggerLandingPulse?.(clampedPulse);
+      if (visorSplatter && cameraMode === 'fpv' && gameState === 'playing' && !st.crashed) {
+        visorSplatter.emitMudSplatter(clampedPulse * 0.9, clampedPulse > 0.65 ? 3 : 2);
+        visorSplatter.emitDustVeil(clampedPulse * 0.75);
+      }
       postParams.landingPulse = Math.max(postParams.landingPulse, clampedPulse);
       landingPulseCooldown = 0.25;
     }
@@ -1537,7 +1661,9 @@ async function initGame() {
     bikeRig.resetAnim?.();
     ui.resetRun?.();
     refreshTrackRecordsAndPace();
-    ghostSystem.startRun();
+    if (tvReplay?.isActive?.()) tvReplay.stop();
+    v49World?.reset?.();
+        ghostSystem.startRun();
     lastPhysicsState = physics.getState();
     syncVisualStateFromPhysics(lastPhysicsState);
     applyBikeTransform(lastPhysicsState, 0);
@@ -1600,6 +1726,30 @@ async function initGame() {
     needsStaticRender = true;
   }
 
+  tvReplay = new TVReplayController(THREE, camera, {
+    onExit: () => {
+      ui?.setTVReplayMode?.(false);
+      if (gameState !== 'finished') {
+        ui?.setFinishOverlayVisible?.(false);
+      }
+      needsStaticRender = true;
+    },
+  });
+
+  function enterTVReplay() {
+    if (!tvReplay || !track) return;
+    if (photoMode?.isActive?.()) exitPhotoMode();
+    ui?.hideStartScreen?.();
+        ui?.setFinishOverlayVisible?.(false);
+    const samples = ghostSystem?.getLastRunSamples?.() || null;
+    tvReplay.start(samples, track, {
+      trackName: track?.config?.name || 'ROSELINE STAGE',
+      finishTimeSec: Number(lastPhysicsState?.finishTimeSec ?? lastPhysicsState?.elapsedSec ?? 0),
+      bikeGroup: bikeRig?.group || null,
+    });
+    lastTime = performance.now();
+  }
+
   function exitPhotoMode() {
     if (!photoMode || !photoMode.isActive?.()) return;
     photoMode.exit?.();
@@ -1639,7 +1789,8 @@ async function initGame() {
     bikeRig.resetAnim?.();
     ui.resetRun?.();
     refreshTrackRecordsAndPace();
-    ghostSystem.stopRun?.();
+    if (tvReplay?.isActive?.()) tvReplay.stop();
+        ghostSystem.stopRun?.();
     lastPhysicsState = physics.getState();
     syncVisualStateFromPhysics(lastPhysicsState);
     applyMenuGroundedBikeTransform(lastPhysicsState);
@@ -1767,7 +1918,10 @@ async function initGame() {
       scenery?.setShadowQuality?.(quality);
       courseTapeSystem?.setShadowQuality?.(quality);
       atmosphereVfx?.setQuality?.(quality);
+      trailSkidMarks?.setQuality?.(quality);
+      visorSplatter?.setQuality?.(quality);
       alpineBirds?.setQuality?.(quality);
+      v49World?.setQuality?.(quality);
       postProcess?.setSsaoEnabled?.(quality !== 'low');
       postProcess?.setHazeStrength?.(isUltra ? 0.36 : (quality === 'high' ? 0.28 : 0.0));
       markShadowMapDirty();
@@ -1922,6 +2076,7 @@ async function initGame() {
     },
     onPhotoCapture: () => photoMode?.capturePng?.(renderer, () => renderFrame(0), 'apex-dh29-photo.png'),
     onSettingsChange: (s) => applySettings(s),
+    onTVReplay: () => enterTVReplay(),
     onUiSound: (kind) => {
       unlockAndPreloadAudio();
       audioVfx?.playUiSfx?.(kind);
@@ -1931,6 +2086,7 @@ async function initGame() {
     bestTimeSec: ghostSystem.getSavedPBTime?.(activeTrackId) ?? ghostSystem.getPB()?.playerPbTimeSec ?? null,
   });
   ui.setActiveTrack?.(activeCfg, ghostSystem.getSavedPBTime?.(activeTrackId));
+  ui.setOnTVReplay?.(() => enterTVReplay());
   refreshTrackRecordsAndPace();
   ui.setMuted(isMuted);
   applySettings(ui.getSettings?.());
@@ -2044,6 +2200,7 @@ async function initGame() {
     dustVfx.setPixelRatio?.(dpr);
     impactVfx.setPixelRatio?.(dpr);
     postProcess.resize(w, h, dpr);
+    visorSplatter?.resize?.();
     if (gameState === 'paused' || finishedSettled) {
       needsStaticRender = true;
     }
@@ -2096,7 +2253,11 @@ async function initGame() {
     dustVfx.dispose?.();
     atmosphereVfx.dispose?.();
     impactVfx.dispose?.();
+    trailSkidMarks?.dispose?.();
+    visorSplatter?.dispose?.();
     photoMode?.dispose?.();
+    tvReplay?.dispose?.();
+    v49World?.dispose?.();
     if (alpineBirds) {
       disposeTrackGroupNonSharedGeometries(alpineBirds.group, sharedAssetGeometries);
       alpineBirds.dispose?.();
@@ -2263,6 +2424,7 @@ async function initGame() {
       getTrackManifest: () => track?.manifest,
       getGameState: () => gameState,
       getCameraMode: () => cameraMode,
+      getV48Vfx: () => ({ trailSkidMarks, visorSplatter, postProcess }),
       getPhysicsState: () => lastPhysicsState,
       getTrackCenterAtZ: (z) => track.getTrackCenterAtZ(z),
       getTrackSurfaceAt: (x, z) => track.getSurfaceAt(x, z),
@@ -2272,6 +2434,10 @@ async function initGame() {
       getActiveDetachedScrapCount: () => courseTapeSystem.getActiveDetachedScrapCount?.() ?? 0,
       getTornSpans: () => courseTapeSystem.getTornSpans?.() ?? [],
       getGhostPB: () => ghostSystem.getPB(),
+      startTVReplay: () => enterTVReplay(),
+      stopTVReplay: () => tvReplay?.stop?.(),
+      getV49World: () => v49World,
+      getTVReplay: () => tvReplay,
       getBikeDirtLevel: () => bikeDirtLevel,
       setBikeDirtLevel: (v) => { bikeDirtLevel = Math.max(0, Math.min(1, Number(v) || 0)); bikeRig.setDirtLevel?.(bikeDirtLevel); },
       isPostProcessEnabled: () => postProcess.isEnabled(),
@@ -2450,6 +2616,7 @@ async function initGame() {
           dustVfx.update(stepDt, lastPhysicsState, bikeRig, camera);
           atmosphereVfx.update(stepDt, lastPhysicsState, bikeRig, camera, cameraMode);
           impactVfx.update(stepDt, lastPhysicsState, bikeRig.group);
+          updateV48Vfx(stepDt, lastPhysicsState);
           courseTapeSystem.update(stepDt, lastPhysicsState);
           if (ragdollSystem.isActive() && lastPhysicsState.crashRestartReady) {
             restartFullRunFromCrash();
@@ -2567,6 +2734,25 @@ async function initGame() {
       return;
     }
 
+    if (tvReplay?.isActive?.()) {
+      const repDt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
+      lastTime = now;
+      tvReplay.update(repDt, (st) => {
+        if (!st || !bikeRig?.group) return;
+        bikeRig.group.position.set(st.x, st.y, st.z);
+        bikeRig.group.rotation.order = 'YXZ';
+        bikeRig.group.rotation.set(st.pitch || 0, st.yaw || 0, st.roll || 0);
+        if (typeof bikeRig.setFirstPersonView === 'function') bikeRig.setFirstPersonView(false);
+        bikeRig.group.visible = true;
+        bikeRig.group.updateMatrixWorld(true);
+      });
+      v49World?.update?.(repDt, null);
+      alpineBirds?.update?.(repDt, camera.position, livingWorldTime);
+      updateEnvironment(repDt, lastPhysicsState);
+      renderFrame(repDt);
+      return;
+    }
+
     if (gameState === 'paused') {
       if (needsStaticRender) {
         renderFrame(0.016);
@@ -2661,6 +2847,7 @@ async function initGame() {
       dustVfx.update(dt, lastPhysicsState, bikeRig, camera);
       atmosphereVfx.update(dt, lastPhysicsState, bikeRig, camera, cameraMode);
       impactVfx.update(dt, lastPhysicsState, bikeRig.group);
+      updateV48Vfx(dt, lastPhysicsState);
       courseTapeSystem.update(dt, lastPhysicsState);
       ui.updateHUD(lastPhysicsState, cameraMode);
 
@@ -2790,6 +2977,7 @@ async function initGame() {
       dustVfx.update(dt, lastPhysicsState, bikeRig, camera);
       atmosphereVfx.update(dt, lastPhysicsState, bikeRig, camera, 'chase');
       impactVfx.update(dt, lastPhysicsState, bikeRig.group);
+      updateV48Vfx(dt, lastPhysicsState);
       courseTapeSystem.update(dt, lastPhysicsState);
       if (lastPhysicsState.speedKmh < 1.2 && lastPhysicsState.isGrounded) {
         finishedSettled = true;
@@ -2797,7 +2985,15 @@ async function initGame() {
       }
     }
 
-    alpineBirds?.update?.(dt, camera.position, livingWorldTime);
+    if (v49World) {
+      const v49Res = v49World.update(dt, lastPhysicsState);
+      if (v49Res && audioVfx) {
+        if (v49Res.branchSnapped) audioVfx.playBranchSnap?.(0.85);
+        if (v49Res.rockKicked) audioVfx.playRockClatter?.(0.72);
+        if (v49Res.creakIntensity > 0.05) audioVfx.updateBridgeCreak?.(v49Res.creakIntensity, dt);
+      }
+    }
+        alpineBirds?.update?.(dt, camera.position, livingWorldTime);
     updateEnvironment(dt, lastPhysicsState);
     renderFrame(dt);
 

@@ -535,30 +535,30 @@ const COMPOSITE_FRAG = /* glsl */ `
       sceneCol = cM;
     }
 
-    // 1a. Depth-gated 10-tap jittered radial edge motion blur with per-tap depth rejection
-    float edgeMask = smoothstep(0.42, 0.86, r);
-    float depthMask = 1.0;
-    float linearZ = 0.0;
-    if (uHasDepth > 0.5 && uMotionBlur > 0.0005 && edgeMask > 0.001) {
-      float rawDepth = texture2D(tDepth, sampleUv).x;
-      linearZ = linearizeDepth(rawDepth);
-      depthMask = smoothstep(55.0, 20.0, linearZ);
-    }
-    float blurAmt = uMotionBlur * edgeMask * depthMask;
+    // 1a. v48 Photographic 14-tap blue-noise-jittered radial camera-shutter motion blur
+    //     + suspension bottom-out vertical shutter-jolt blur (ZERO 2D lines, razor-sharp center sightline)
+    vec2 focusDelta = sampleUv - vec2(0.50, 0.55);
+    vec2 ellipDelta = vec2(focusDelta.x * 1.05, focusDelta.y * 1.32);
+    float ellipDist = length(ellipDelta);
+    float speedOpt01 = clamp(uSpeed01, 0.0, 1.0);
+    float blurMask = smoothstep(0.24, 0.78, ellipDist);
+    float blurMaskSq = blurMask * blurMask;
+    float lowerBoost = mix(1.0, 1.36, smoothstep(0.55, 0.0, sampleUv.y));
 
-    if (blurAmt > 0.0008) {
-      vec2 dir = centered * blurAmt;
+    float radialReach = (max(uMotionBlur * 1.65, speedOpt01 * 0.038) + landingPulse * 0.014) * blurMaskSq * lowerBoost;
+    float vertJoltReach = landingPulse * 0.013 * (0.35 + 0.65 * blurMask);
+    float blurAmt = radialReach + vertJoltReach;
+
+    if (radialReach > 0.0004 || vertJoltReach > 0.0002) {
       vec3 acc = sceneCol;
-      float wSum = 1.0;
-      for (int i = 0; i < 10; i++) {
-        float t = (float(i) + ign) / 10.0;
-        vec2 tapUv = clamp(sampleUv - dir * t, 0.001, 0.999);
-        float zWeight = 1.0;
-        if (uHasDepth > 0.5) {
-          float tapZ = linearizeDepth(texture2D(tDepth, tapUv).x);
-          zWeight = smoothstep(58.0, 22.0, tapZ) * (1.0 - smoothstep(10.0, 28.0, abs(tapZ - linearZ)));
-        }
-        float w = (1.0 - t * 0.55) * mix(0.15, 1.0, zWeight);
+      float wSum = 1.15;
+      float jitter = ign - 0.5;
+      for (int i = 0; i < 14; i++) {
+        float fi = (float(i) + 0.5 + jitter) / 14.0;
+        float w = mix(1.30, 0.42, fi);
+        vec2 radialStep = -focusDelta * (radialReach * fi * 2.05);
+        vec2 vertStep = vec2(0.0, (fi - 0.5) * 2.0 * vertJoltReach);
+        vec2 tapUv = clamp(sampleUv + radialStep + vertStep, 0.001, 0.999);
         acc += texture2D(tScene, tapUv).rgb * w;
         wSum += w;
       }
@@ -576,14 +576,16 @@ const COMPOSITE_FRAG = /* glsl */ `
       sceneCol.b = mix(sceneCol.b, bCh, 0.82);
     }
 
-    // 1c. Subtle neutral radial chromatic fringe on heavy bottom-out landings (±0.0022 * uLandingPulse)
-    if (landingPulse > 0.001) {
-      vec2 lRadDir = length(centered) > 1e-4 ? normalize(centered) : vec2(0.0);
-      vec2 lCaOffset = lRadDir * (0.0022 * landingPulse * smoothstep(0.12, 0.85, r));
+    // 1c. v48 Real wide-angle lens-edge RGB chromatic dispersion (r^2.4 glass physics at high speed + bottom-out)
+    float lensChromaDrive = clamp(smoothstep(0.35, 1.0, speedOpt01) * 0.48 + landingPulse * 0.85, 0.0, 1.0);
+    if (lensChromaDrive > 0.01) {
+      vec2 lRadDir = length(focusDelta) > 1e-4 ? normalize(focusDelta) : vec2(0.0);
+      float lChromaMask = pow(clamp(ellipDist * 1.35, 0.0, 1.0), 2.4);
+      vec2 lCaOffset = lRadDir * (0.0044 * lensChromaDrive * lChromaMask);
       float lrCh = texture2D(tScene, clamp(sampleUv + lCaOffset, 0.001, 0.999)).r;
       float lbCh = texture2D(tScene, clamp(sampleUv - lCaOffset, 0.001, 0.999)).b;
-      sceneCol.r = mix(sceneCol.r, lrCh, 0.78);
-      sceneCol.b = mix(sceneCol.b, lbCh, 0.78);
+      sceneCol.r = mix(sceneCol.r, lrCh, 0.80);
+      sceneCol.b = mix(sceneCol.b, lbCh, 0.80);
     }
 
     // 1d. Half-resolution depth-aware SSAO contact occlusion (before bloom/tonemapping/CAS)

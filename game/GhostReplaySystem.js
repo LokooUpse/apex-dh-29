@@ -211,6 +211,7 @@ export class GhostReplaySystem {
 
     // ─── Current Run Recording State ─────────────────────────────
     this._runSamples = [];
+    this._lastCompletedRunSamples = null;
     this._runSplits = new Array(this._checkpoints.length).fill(null);
     this._nextCheckpointIdx = 0;
     this._lastSampleTime = -Infinity;
@@ -1795,98 +1796,100 @@ export class GhostReplaySystem {
       this._playerPbSplits = this._runSplits.slice();
     }
 
-    // 2. Race the player's own PB ghost as soon as they have completed a valid run
+    // 2. Always snapshot the just-completed run's samples (including final finishSample)
+    //    so TV Replay can read it even when the run did not beat the player's PB.
+    const samples = this._runSamples.slice(0, MAX_SAMPLES);
+    let finishSample = null;
+
+    if (finalState && typeof finalState === 'object') {
+      const fx = typeof finalState.x === 'number'
+        ? finalState.x
+        : finalState.position && typeof finalState.position.x === 'number'
+          ? finalState.position.x
+          : this._lastRawX;
+      const fy = typeof finalState.y === 'number'
+        ? finalState.y
+        : finalState.position && typeof finalState.position.y === 'number'
+          ? finalState.position.y
+          : this._lastRawY;
+      const fz = typeof finalState.z === 'number'
+        ? finalState.z
+        : finalState.position && typeof finalState.position.z === 'number'
+          ? finalState.position.z
+          : this._lastRawZ;
+      const fYaw = typeof finalState.yaw === 'number' && Number.isFinite(finalState.yaw) ? finalState.yaw : this._lastRawYaw;
+      const fPitch = typeof finalState.pitch === 'number' && Number.isFinite(finalState.pitch) ? finalState.pitch : this._lastRawPitch;
+      const fRoll = typeof finalState.roll === 'number' && Number.isFinite(finalState.roll) ? finalState.roll : this._lastRawRoll;
+      const fWhip = typeof finalState.airWhipAngle === 'number' && Number.isFinite(finalState.airWhipAngle)
+        ? finalState.airWhipAngle
+        : (typeof finalState.whip === 'number' && Number.isFinite(finalState.whip) ? finalState.whip : this._lastRawWhip);
+      const fFork = typeof finalState.forkCompression === 'number' && Number.isFinite(finalState.forkCompression)
+        ? clamp(finalState.forkCompression, 0, 1)
+        : (typeof finalState.fork === 'number' && Number.isFinite(finalState.fork) ? clamp(finalState.fork, 0, 1) : this._lastRawFork);
+      const fRear = typeof finalState.rearCompression === 'number' && Number.isFinite(finalState.rearCompression)
+        ? clamp(finalState.rearCompression, 0, 1)
+        : (typeof finalState.rear === 'number' && Number.isFinite(finalState.rear) ? clamp(finalState.rear, 0, 1) : this._lastRawRear);
+      const fSpeed = readStateSpeedMs(finalState);
+
+      finishSample = [
+        round3(finishTimeSec),
+        round2(fx),
+        round2(fy),
+        round2(fz),
+        round3(fYaw),
+        round3(fPitch),
+        round3(fRoll),
+        round3(fWhip),
+        round2(fFork),
+        round2(fRear),
+        round2(fSpeed),
+      ];
+    } else if (this._lastRawValid) {
+      finishSample = [
+        round3(finishTimeSec),
+        round2(this._lastRawX),
+        round2(this._lastRawY),
+        round2(this._lastRawZ),
+        round3(this._lastRawYaw),
+        round3(this._lastRawPitch),
+        round3(this._lastRawRoll),
+        round3(this._lastRawWhip),
+        round2(this._lastRawFork),
+        round2(this._lastRawRear),
+        round2(this._lastRawSpeed),
+      ];
+    } else if (samples.length > 0) {
+      const last = samples[samples.length - 1];
+      finishSample = [
+        round3(finishTimeSec),
+        last[1], last[2], last[3],
+        last[4], last[5], last[6],
+        last[7] ?? 0, last[8] ?? 0.12, last[9] ?? 0.12, last[10] ?? 0,
+      ];
+    }
+
+    if (finishSample) {
+      if (samples.length > 0 && samples[samples.length - 1][0] >= finishTimeSec - 1e-4) {
+        samples[samples.length - 1] = finishSample;
+      } else if (samples.length < MAX_SAMPLES) {
+        samples.push(finishSample);
+      } else {
+        samples[samples.length - 1] = finishSample;
+      }
+    }
+
+    this._lastCompletedRunSamples = samples.length > 0 ? samples.slice() : null;
+
+    // 3. Race the player's own PB ghost as soon as they have completed a valid run
     //    that sets or beats their PB (even if slower than 52.0s reference pace).
     const shouldReplaceGhost = isNewPB || (this._isReferenceGhost && this._runSamples.length >= 1);
 
-    if (shouldReplaceGhost) {
-      const samples = this._runSamples.slice(0, MAX_SAMPLES);
-      let finishSample = null;
-
-      if (finalState && typeof finalState === 'object') {
-        const fx = typeof finalState.x === 'number'
-          ? finalState.x
-          : finalState.position && typeof finalState.position.x === 'number'
-            ? finalState.position.x
-            : this._lastRawX;
-        const fy = typeof finalState.y === 'number'
-          ? finalState.y
-          : finalState.position && typeof finalState.position.y === 'number'
-            ? finalState.position.y
-            : this._lastRawY;
-        const fz = typeof finalState.z === 'number'
-          ? finalState.z
-          : finalState.position && typeof finalState.position.z === 'number'
-            ? finalState.position.z
-            : this._lastRawZ;
-        const fYaw = typeof finalState.yaw === 'number' && Number.isFinite(finalState.yaw) ? finalState.yaw : this._lastRawYaw;
-        const fPitch = typeof finalState.pitch === 'number' && Number.isFinite(finalState.pitch) ? finalState.pitch : this._lastRawPitch;
-        const fRoll = typeof finalState.roll === 'number' && Number.isFinite(finalState.roll) ? finalState.roll : this._lastRawRoll;
-        const fWhip = typeof finalState.airWhipAngle === 'number' && Number.isFinite(finalState.airWhipAngle)
-          ? finalState.airWhipAngle
-          : (typeof finalState.whip === 'number' && Number.isFinite(finalState.whip) ? finalState.whip : this._lastRawWhip);
-        const fFork = typeof finalState.forkCompression === 'number' && Number.isFinite(finalState.forkCompression)
-          ? clamp(finalState.forkCompression, 0, 1)
-          : (typeof finalState.fork === 'number' && Number.isFinite(finalState.fork) ? clamp(finalState.fork, 0, 1) : this._lastRawFork);
-        const fRear = typeof finalState.rearCompression === 'number' && Number.isFinite(finalState.rearCompression)
-          ? clamp(finalState.rearCompression, 0, 1)
-          : (typeof finalState.rear === 'number' && Number.isFinite(finalState.rear) ? clamp(finalState.rear, 0, 1) : this._lastRawRear);
-        const fSpeed = readStateSpeedMs(finalState);
-
-        finishSample = [
-          round3(finishTimeSec),
-          round2(fx),
-          round2(fy),
-          round2(fz),
-          round3(fYaw),
-          round3(fPitch),
-          round3(fRoll),
-          round3(fWhip),
-          round2(fFork),
-          round2(fRear),
-          round2(fSpeed),
-        ];
-      } else if (this._lastRawValid) {
-        finishSample = [
-          round3(finishTimeSec),
-          round2(this._lastRawX),
-          round2(this._lastRawY),
-          round2(this._lastRawZ),
-          round3(this._lastRawYaw),
-          round3(this._lastRawPitch),
-          round3(this._lastRawRoll),
-          round3(this._lastRawWhip),
-          round2(this._lastRawFork),
-          round2(this._lastRawRear),
-          round2(this._lastRawSpeed),
-        ];
-      } else if (samples.length > 0) {
-        const last = samples[samples.length - 1];
-        finishSample = [
-          round3(finishTimeSec),
-          last[1], last[2], last[3],
-          last[4], last[5], last[6],
-          last[7] ?? 0, last[8] ?? 0.12, last[9] ?? 0.12, last[10] ?? 0,
-        ];
-      }
-
-      if (finishSample) {
-        if (samples.length > 0 && samples[samples.length - 1][0] >= finishTimeSec - 1e-4) {
-          samples[samples.length - 1] = finishSample;
-        } else if (samples.length < MAX_SAMPLES) {
-          samples.push(finishSample);
-        } else {
-          samples[samples.length - 1] = finishSample;
-        }
-      }
-
-      if (samples.length >= 2) {
-        this._isReferenceGhost = false;
-        this._pbTimeSec = finishTimeSec;
-        this._pbSplits = this._runSplits.slice();
-        this._pbSamples = samples;
-        this._applyGhostColorAndOpacity(this._fadeAlpha);
-      }
+    if (shouldReplaceGhost && samples.length >= 2) {
+      this._isReferenceGhost = false;
+      this._pbTimeSec = finishTimeSec;
+      this._pbSplits = this._runSplits.slice();
+      this._pbSamples = samples;
+      this._applyGhostColorAndOpacity(this._fadeAlpha);
     }
 
     if (isNewPB || shouldReplaceGhost) {
@@ -1902,6 +1905,24 @@ export class GhostReplaySystem {
       isReferenceGhost: this._isReferenceGhost,
       sectorSplits,
     };
+  }
+
+  /**
+   * Returns samples for the just-finished run (if >= 2), falling back to
+   * active run samples (if >= 2), then PB/reference ghost samples (if >= 2),
+   * or null if none are available.
+   */
+  getLastRunSamples() {
+    if (this._lastCompletedRunSamples && this._lastCompletedRunSamples.length >= 2) {
+      return this._lastCompletedRunSamples;
+    }
+    if (this._runSamples && this._runSamples.length >= 2) {
+      return this._runSamples;
+    }
+    if (this._pbSamples && this._pbSamples.length >= 2) {
+      return this._pbSamples;
+    }
+    return null;
   }
 
   /**

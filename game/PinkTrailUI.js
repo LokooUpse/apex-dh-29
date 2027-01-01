@@ -116,6 +116,18 @@ const SETTINGS_ICON_SVG = `
   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`.trim();
 
+const CONTROLS_ICON_SVG = `
+<svg class="pink-svg-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <rect x="2.5" y="6" width="19" height="12" rx="2.5" stroke="currentColor" stroke-width="1.9"/>
+  <path d="M6.5 10h2M10.5 10h3M15.5 10h2M6.5 13.8h1.5M10 13.8h4M16 13.8h1.5" stroke="#e04a82" stroke-width="1.9" stroke-linecap="round"/>
+</svg>`.trim();
+
+const CHEVRON_START_SVG = `
+<svg class="pink-svg-icon pink-cta-chevron" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path d="M4.5 4.5L10 10l-5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.6"/>
+  <path d="M10.5 4.5L16 10l-5.5 5.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`.trim();
+
 const SETTINGS_STORAGE_KEY = 'apex_dh29_settings_v1';
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -275,6 +287,7 @@ function isEditableTarget(target) {
 }
 
 let _medalSvgCounter = 0;
+let _elevSvgCounter = 0;
 
 const MEDAL_ORDER = ['bronze', 'silver', 'gold', 'author'];
 const MEDAL_RANKS = { none: 0, bronze: 1, silver: 2, gold: 3, author: 4 };
@@ -394,6 +407,53 @@ function _renderMedalSvg(tierRaw, size = 16) {
   );
 }
 
+function _renderTrackElevationSvg(trackId) {
+  const id = String(trackId || '').toLowerCase();
+  const gid = `pelev-${++_elevSvgCounter}`;
+
+  let pathD;
+  let fillD;
+  let startY = 8;
+  let endY = 36;
+
+  if (id === 'serpent-pass') {
+    // Stepped switchback ledges with berm terraces
+    pathD = 'M4,7 L28,7 C38,7 42,15 56,15 L84,15 C95,15 99,24 114,24 L142,24 C154,24 159,32 174,32 L198,32 C206,32 210,36 216,36';
+    startY = 7;
+    endY = 36;
+  } else if (id === 'black-snake') {
+    // Aggressive steep drops & technical chutes
+    pathD = 'M4,5 L20,6 C30,7 36,19 48,20 L66,18 C76,17 82,29 94,30 L112,26 C122,24 130,36 146,35 L164,31 C176,29 184,39 200,39 L216,39';
+    startY = 5;
+    endY = 39;
+  } else {
+    // roseline-classic (default): smooth flowing rollers & tabletops
+    pathD = 'M4,9 C24,9 36,14 54,13 C72,12 82,19 102,18 C122,17 132,24 152,23 C172,22 184,31 200,32 C208,33 212,35 216,35';
+    startY = 9;
+    endY = 35;
+  }
+  fillD = `${pathD} L216,44 L4,44 Z`;
+
+  return (
+    `<div class="pink-track-elev-wrap" aria-hidden="true">` +
+      `<svg class="pink-track-elev-svg" viewBox="0 0 220 44" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg">` +
+        `<defs>` +
+          `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="44" gradientUnits="userSpaceOnUse">` +
+            `<stop offset="0%" stop-color="#e04a82" stop-opacity="0.34"/>` +
+            `<stop offset="100%" stop-color="#e04a82" stop-opacity="0.0"/>` +
+          `</linearGradient>` +
+        `</defs>` +
+        `<line x1="0" y1="15" x2="220" y2="15" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 4"/>` +
+        `<line x1="0" y1="29" x2="220" y2="29" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 4"/>` +
+        `<path d="${fillD}" fill="url(#${gid})"/>` +
+        `<path d="${pathD}" stroke="#e04a82" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<circle cx="4" cy="${startY}" r="2.6" fill="#ffffff" stroke="#e04a82" stroke-width="1.2"/>` +
+        `<circle cx="216" cy="${endY}" r="2.6" fill="#e04a82" stroke="#ffffff" stroke-width="1.1"/>` +
+      `</svg>` +
+    `</div>`
+  );
+}
+
 export class PinkTrailUI {
   constructor(callbacks = {}) {
     const opts = callbacks && typeof callbacks === 'object' ? callbacks : {};
@@ -435,6 +495,8 @@ export class PinkTrailUI {
     this._settingsTab = 'graphics'; // 'graphics' | 'audio' | 'controls'
     this._preLowShadows = Boolean(this._settings.shadows);
     this._settingsPrevFocus = null;
+    this._controlsOpen = false;
+    this._controlsPrevFocus = null;
     this._pausePrevFocus = null;
 
     // Input state
@@ -614,43 +676,45 @@ export class PinkTrailUI {
     const body = document.body;
     if (!body) return;
 
-    // 1. Minimalist Start Overlay (Crisp Unblurred Left-Side Vignette)
+    // 1. AAA Downhill Start Overlay (Wide-Open Center Showcase)
     let startOverlay = document.getElementById('pink-start-overlay');
     if (!startOverlay) {
       startOverlay = document.createElement('div');
       startOverlay.id = 'pink-start-overlay';
       startOverlay.innerHTML = `
-        <div class="pink-hero-card">
-          <div class="pink-hero-kicker">АЛЬПЫ // СКОРОСТНОЙ СПУСК</div>
-          <h1 class="pink-hero-title">APEX <span class="pink-accent">DH-29</span></h1>
-          <p id="pink-hero-subtitle" class="pink-hero-subtitle">Скоростной спуск по альпийской трассе: контруклоны, дропы и чистый флоу.</p>
-          <div id="pink-start-goal" class="pink-start-goal pink-tabular" aria-label="Целевое время"></div>
+        <div class="pink-start-topbar">
+          <div class="pink-hero-brand">
+            <div class="pink-hero-kicker">АЛЬПЫ // КУБОК МИРА DH</div>
+            <h1 class="pink-hero-title">APEX <span class="pink-accent">DH-29</span></h1>
+            <p id="pink-hero-subtitle" class="pink-hero-subtitle">Скоростной спуск по альпийской трассе: контруклоны, дропы и чистый флоу.</p>
+            <div id="pink-start-goal" class="pink-start-goal pink-tabular" aria-label="Целевое время"></div>
+          </div>
+          <div class="pink-start-utilities">
+            <button type="button" id="pink-start-controls-btn" class="pink-util-btn" aria-label="Управление">
+              ${CONTROLS_ICON_SVG}
+              <span>УПРАВЛЕНИЕ</span>
+            </button>
+            <button type="button" id="pink-start-settings-btn" class="pink-util-btn pink-settings-trigger-btn" aria-label="Настройки">
+              ${SETTINGS_ICON_SVG}
+              <span>НАСТРОЙКИ</span>
+            </button>
+            <button type="button" id="pink-touch-pref-btn" class="pink-util-btn pink-touch-pref-btn">
+              ${PHONE_ICON_SVG}
+              <span id="pink-touch-pref-text">Сенсор: Авто</span>
+            </button>
+          </div>
+        </div>
+        <div class="pink-start-dock">
           <div id="pink-track-selector" class="pink-track-selector pink-hidden" aria-label="Выбор трассы">
             <div class="pink-track-selector-label">ВЫБОР ТРАССЫ</div>
             <div id="pink-track-grid" class="pink-track-grid" role="group" aria-label="Трассы"></div>
           </div>
-          <div class="pink-controls-strip">
-            <span class="pink-key-chip"><span class="pink-kbd">A / D</span> Руль / Вип</span>
-            <span class="pink-key-chip"><span class="pink-kbd">W</span> Газ (Тангаж в воздухе)</span>
-            <span class="pink-key-chip"><span class="pink-kbd">S / ↓</span> Задний тормоз (занос)</span>
-            <span class="pink-key-chip"><span class="pink-kbd">F / E</span> Передний тормоз (мощный)</span>
-            <span class="pink-key-chip"><span class="pink-kbd">Shift</span> Дрифт</span>
-            <span class="pink-key-chip"><span class="pink-kbd">Q</span> Мануал</span>
-            <span class="pink-key-chip"><span class="pink-kbd">C / Ctrl</span> Памп</span>
-            <span class="pink-key-chip pink-key-chip-wide"><span class="pink-kbd">Space</span> Прыжок / Мягкая посадка</span>
-          </div>
-          <div class="pink-start-actions">
-            <div class="pink-start-btn-row">
-              <button type="button" id="pink-start-btn" class="pink-cta-btn">ПОЕХАЛИ</button>
-              <button type="button" id="pink-start-settings-btn" class="pink-secondary-btn pink-settings-trigger-btn" aria-label="Настройки">
-                ${SETTINGS_ICON_SVG}
-                <span>НАСТРОЙКИ</span>
-              </button>
-            </div>
-            <button type="button" id="pink-touch-pref-btn" class="pink-touch-pref-btn">
-              ${PHONE_ICON_SVG}
-              <span id="pink-touch-pref-text">Сенсор: Авто</span>
+          <div class="pink-start-cta-wrap">
+            <button type="button" id="pink-start-btn" class="pink-cta-btn">
+              <span>ПОЕХАЛИ</span>
+              ${CHEVRON_START_SVG}
             </button>
+            <div class="pink-start-hint">Enter / Space — старт</div>
           </div>
         </div>
       `;
@@ -925,6 +989,7 @@ export class PinkTrailUI {
           <div id="pink-finish-telemetry" class="pink-finish-telemetry pink-hidden" aria-label="Телеметрия заезда"></div>
           <div class="pink-finish-actions">
             <button type="button" id="pink-restart-btn" class="pink-cta-btn">ЕЩЁ РАЗ</button>
+            <button type="button" id="pink-finish-tv-replay-btn" class="pink-btn pink-btn-secondary pink-secondary-btn" style="border-color: rgba(255, 62, 127, 0.62); box-shadow: 0 0 14px rgba(255, 45, 117, 0.22);"><span aria-hidden="true" style="color: #ff2d75; margin-right: 6px; text-shadow: 0 0 8px rgba(255, 45, 117, 0.85);">●</span>ТВ-РЕПЛЕЙ</button>
             <button type="button" id="pink-finish-menu-btn" class="pink-secondary-btn">В МЕНЮ</button>
           </div>
           <div class="pink-finish-hint">R / Enter — мгновенный рестарт</div>
@@ -1249,6 +1314,44 @@ export class PinkTrailUI {
       body.appendChild(photoRestorePill);
     }
 
+    // 6. Controls Modal (#pink-controls-modal)
+    let controlsModal = document.getElementById('pink-controls-modal');
+    if (!controlsModal) {
+      controlsModal = document.createElement('div');
+      controlsModal.id = 'pink-controls-modal';
+      controlsModal.className = 'pink-hidden';
+      controlsModal.innerHTML = `
+        <div class="pink-controls-modal-card" role="dialog" aria-modal="true" aria-labelledby="pink-controls-title">
+          <div class="pink-controls-modal-header">
+            <div class="pink-controls-modal-title-wrap">
+              ${CONTROLS_ICON_SVG}
+              <h2 id="pink-controls-title" class="pink-controls-modal-title">УПРАВЛЕНИЕ</h2>
+            </div>
+            <button type="button" id="pink-controls-close-btn" class="pink-settings-close-x" aria-label="Закрыть">×</button>
+          </div>
+          <div class="pink-controls-modal-grid">
+            <div class="pink-controls-group">
+              <div class="pink-controls-group-label">Управление и тормоза</div>
+              <div class="pink-controls-row"><span class="pink-kbd">A / D</span><span class="pink-controls-action">Руль / Вип</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">W</span><span class="pink-controls-action">Газ (Тангаж в воздухе)</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">S / ↓</span><span class="pink-controls-action">Задний тормоз (занос)</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">F / E</span><span class="pink-controls-action">Передний тормоз (мощный)</span></div>
+            </div>
+            <div class="pink-controls-group">
+              <div class="pink-controls-group-label">Техника и камера</div>
+              <div class="pink-controls-row"><span class="pink-kbd">C / Ctrl</span><span class="pink-controls-action">Памп</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">Space</span><span class="pink-controls-action">Прыжок / Мягкая посадка</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">Shift</span><span class="pink-controls-action">Дрифт</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">Q</span><span class="pink-controls-action">Мануал</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">V</span><span class="pink-controls-action">Смена камеры (FPV / 3-е лицо)</span></div>
+              <div class="pink-controls-row"><span class="pink-kbd">Esc</span><span class="pink-controls-action">Пауза / Фоторежим</span></div>
+            </div>
+          </div>
+        </div>
+      `;
+      body.appendChild(controlsModal);
+    }
+
     this.els = {
       startOverlay,
       heroSubtitle: document.getElementById('pink-hero-subtitle'),
@@ -1256,9 +1359,12 @@ export class PinkTrailUI {
       trackSelector: document.getElementById('pink-track-selector'),
       trackGrid: document.getElementById('pink-track-grid'),
       startBtn: document.getElementById('pink-start-btn'),
+      startControlsBtn: document.getElementById('pink-start-controls-btn'),
       startSettingsBtn: document.getElementById('pink-start-settings-btn'),
       touchPrefBtn: document.getElementById('pink-touch-pref-btn'),
       touchPrefText: document.getElementById('pink-touch-pref-text'),
+      controlsModal,
+      controlsCloseBtn: document.getElementById('pink-controls-close-btn'),
       hud,
       speedVignette: document.getElementById('pink-speed-vignette'),
       hudTime: document.getElementById('pink-hud-time'),
@@ -1354,6 +1460,7 @@ export class PinkTrailUI {
       finishSectors: document.getElementById('pink-finish-sectors'),
       finishTelemetry: document.getElementById('pink-finish-telemetry'),
       restartBtn: document.getElementById('pink-restart-btn'),
+      finishTvReplayBtn: document.getElementById('pink-finish-tv-replay-btn'),
       finishMenuBtn: document.getElementById('pink-finish-menu-btn'),
       crashOverlay,
       crashReason: document.getElementById('pink-crash-reason'),
@@ -1456,12 +1563,28 @@ export class PinkTrailUI {
     // Start & Restart & Menu
     this._addListener(e.startBtn, 'click', () => {
       this._emitUiSound('confirm');
+      this.closeControls();
       this.closeSettings();
       this.hidePauseScreen();
       if (typeof this.callbacks.onStart === 'function') this.callbacks.onStart();
     });
+    this._addListener(e.startControlsBtn, 'click', (ev) => {
+      this._emitUiSound('click');
+      this.openControls(ev?.currentTarget || e.startControlsBtn);
+    });
+    this._addListener(e.controlsCloseBtn, 'click', () => {
+      this._emitUiSound('back');
+      this.closeControls();
+    });
+    this._addListener(e.controlsModal, 'click', (ev) => {
+      if (ev.target === e.controlsModal) {
+        this._emitUiSound('back');
+        this.closeControls();
+      }
+    });
     this._addListener(e.startSettingsBtn, 'click', (ev) => {
       this._emitUiSound('click');
+      this.closeControls();
       this.openSettings(ev?.currentTarget || e.startSettingsBtn);
     });
     this._addListener(e.pauseSettingsBtn, 'click', (ev) => {
@@ -1474,6 +1597,12 @@ export class PinkTrailUI {
       this.closeSettings();
       this.hidePauseScreen();
       if (typeof this.callbacks.onRestart === 'function') this.callbacks.onRestart();
+    });
+    this._addListener(e.finishTvReplayBtn, 'click', () => {
+      this._emitUiSound('confirm');
+      this.closeSettings();
+      this.hidePauseScreen();
+      this.callbacks?.onTVReplay?.();
     });
     this._addListener(e.finishMenuBtn, 'click', () => {
       this._emitUiSound('back');
@@ -1785,8 +1914,10 @@ export class PinkTrailUI {
     if (!ev) return;
     const code = ev.code || '';
 
-    if (code === 'Tab' && (this._settingsOpen || this._isPaused)) {
-      const modal = this._settingsOpen ? this.els.settingsModal : this.els.pauseOverlay;
+    if (code === 'Tab' && (this._controlsOpen || this._settingsOpen || this._isPaused)) {
+      const modal = this._controlsOpen
+        ? this.els.controlsModal
+        : (this._settingsOpen ? this.els.settingsModal : this.els.pauseOverlay);
       if (modal && !modal.classList.contains('pink-hidden')) {
         this._trapModalFocus(ev, modal);
         return;
@@ -1816,6 +1947,12 @@ export class PinkTrailUI {
           ev.preventDefault();
           this._emitUiSound('back');
           this.callbacks.onExitPhotoMode?.();
+          return;
+        }
+        if (this._controlsOpen) {
+          ev.preventDefault();
+          this._emitUiSound('back');
+          this.closeControls();
           return;
         }
         if (this._settingsOpen) {
@@ -3189,9 +3326,8 @@ export class PinkTrailUI {
       const lenKm = Number.isFinite(track.approxLengthKm)
         ? `${track.approxLengthKm.toFixed(track.approxLengthKm % 1 === 0 ? 1 : 2).replace(/\.0$/, '')} км`
         : '';
-      const drop = Number.isFinite(track.dropM) ? `↓${Math.round(track.dropM)} м` : '';
+      const drop = Number.isFinite(track.dropM) ? `↓${Math.round(track.dropM)}м` : '';
       const statsParts = [duration, lenKm, drop].filter(Boolean);
-      const tagline = track.subtitle || '';
       const isSelected = id === this._activeTrackId;
 
       const rec = this._recordsByTrack && this._recordsByTrack[id] ? this._recordsByTrack[id] : null;
@@ -3208,9 +3344,9 @@ export class PinkTrailUI {
             `<span class="pink-track-card-name">${escapeHtml(name)}</span>` +
             `<span class="pink-track-badge ${diffCls}">${escapeHtml(diff)}</span>` +
           `</div>` +
+          _renderTrackElevationSvg(id) +
           `<div class="pink-track-card-stats pink-tabular">${escapeHtml(statsParts.join(' • '))}</div>` +
-          (tagline ? `<div class="pink-track-card-sub">${escapeHtml(tagline)}</div>` : '') +
-          `<div class="pink-track-medal-row">` +
+          `<div class="pink-track-card-footer pink-track-medal-row">` +
             `<span class="pink-medal-chip tier-${tier}">` +
               _renderMedalSvg(tier, 14) +
               `<span class="pink-medal-tier-name">${escapeHtml(MEDAL_SHORT_LABELS[tier])}</span>` +
@@ -3403,6 +3539,7 @@ export class PinkTrailUI {
   }
 
   hideStartScreen() {
+    this.closeControls();
     this.resetRun();
     if (this.els.startOverlay) this.els.startOverlay.classList.add('pink-hidden');
     if (this.els.hud) this.els.hud.classList.remove('pink-hidden');
@@ -3765,6 +3902,48 @@ export class PinkTrailUI {
       this.els.touchControls
     ) {
       this.els.touchControls.classList.toggle('pink-hidden', !this._touchVisible);
+    }
+  }
+
+  setTVReplayMode(active) {
+    if (active) {
+      this.closeControls?.();
+      this.closeSettings?.();
+      if (this.els.startOverlay) {
+        this.els.startOverlay.classList.add('pink-hidden');
+        this.els.startOverlay.style.display = 'none';
+      }
+      if (this.els.hud) {
+        this.els.hud.classList.add('pink-hidden');
+        this.els.hud.style.display = 'none';
+      }
+      if (this.els.finishOverlay) this.els.finishOverlay.classList.add('pink-hidden');
+      if (this.els.touchControls) {
+        this.els.touchControls.classList.add('pink-hidden');
+        this.els.touchControls.style.display = 'none';
+      }
+    } else {
+      if (this.els.startOverlay) this.els.startOverlay.style.display = '';
+      if (this.els.hud) this.els.hud.style.display = '';
+      if (this.els.touchControls) this.els.touchControls.style.display = '';
+      if (this.els.finishOverlay) this.els.finishOverlay.classList.remove('pink-hidden');
+    }
+  }
+
+  setOnTVReplay(fn) {
+    if (!this.callbacks || typeof this.callbacks !== 'object') {
+      this.callbacks = {};
+    }
+    this.callbacks.onTVReplay = typeof fn === 'function' ? fn : null;
+  }
+
+  setFinishOverlayVisible(visible) {
+    const show = Boolean(visible);
+    if (this.els.finishOverlay) {
+      this.els.finishOverlay.classList.toggle('pink-hidden', !show);
+    }
+    if (show && this.els.touchControls) {
+      this.els.touchControls.classList.add('pink-hidden');
     }
   }
 
@@ -4326,6 +4505,57 @@ export class PinkTrailUI {
       ) {
         try {
           document.activeElement.blur();
+        } catch {
+          // Ignore blur errors
+        }
+      }
+    }
+  }
+
+  openControls(triggerEl = null) {
+    const wasOpen = this._controlsOpen;
+    this._controlsOpen = true;
+    if (!wasOpen && typeof document !== 'undefined') {
+      const active = document.activeElement;
+      const fallback = triggerEl && typeof triggerEl.focus === 'function' ? triggerEl : null;
+      this._controlsPrevFocus = active && active !== document.body ? active : (fallback || active || null);
+    }
+    if (this.els.controlsModal) {
+      this.els.controlsModal.classList.remove('pink-hidden');
+      if (!wasOpen) {
+        this._focusFirstInModal(this.els.controlsModal);
+      }
+    }
+  }
+
+  closeControls() {
+    const wasOpen = this._controlsOpen;
+    this._controlsOpen = false;
+    const modal = this.els.controlsModal;
+    const activeBeforeHide = typeof document !== 'undefined' ? document.activeElement : null;
+    if (modal) {
+      modal.classList.add('pink-hidden');
+    }
+    if (wasOpen) {
+      const prev = this._controlsPrevFocus;
+      this._controlsPrevFocus = null;
+      const canRestore = Boolean(
+        prev &&
+        typeof prev.focus === 'function' &&
+        (typeof prev.isConnected !== 'boolean' || prev.isConnected) &&
+        !(typeof prev.closest === 'function' && prev.closest('.pink-hidden'))
+      );
+      if (canRestore) {
+        this._restoreFocus(prev);
+      } else if (
+        activeBeforeHide &&
+        modal &&
+        typeof modal.contains === 'function' &&
+        modal.contains(activeBeforeHide) &&
+        typeof activeBeforeHide.blur === 'function'
+      ) {
+        try {
+          activeBeforeHide.blur();
         } catch {
           // Ignore blur errors
         }
