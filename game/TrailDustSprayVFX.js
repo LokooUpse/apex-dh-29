@@ -17,6 +17,12 @@ import { buildInstancedQuadGeometry, createDustSprayTSL, createClodInstancedTSL 
 
 const DUST_POOL_SIZE = 220;
 const CLOD_POOL_SIZE = 120;
+const QUALITY_BUDGETS = Object.freeze({
+  low: Object.freeze({ dust: 64, clod: 36, rateScale: 0.45 }),
+  medium: Object.freeze({ dust: 128, clod: 72, rateScale: 0.72 }),
+  high: Object.freeze({ dust: 184, clod: 100, rateScale: 1.0 }),
+  ultra: Object.freeze({ dust: 220, clod: 120, rateScale: 1.24 }),
+});
 const GRAVITY = -17.5;
 
 // Shared Golden Hour sun direction (0.58, 0.28, 0.76) normalized
@@ -396,6 +402,7 @@ const DUST_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSunColor;
   uniform vec2 uSunDir;
   uniform vec3 uSunDir3;
+  uniform float uSunbeamIntensity;
 
   varying float vAlpha;
   varying float vRotation;
@@ -474,22 +481,24 @@ const DUST_FRAGMENT_SHADER = /* glsl */ `
     float coreDensity = smoothstep(0.26, 0.88, mask);
     float litFactor = clamp(topGrad * 0.48 + sunFacing * 0.40 + (1.0 - coreDensity) * 0.16 + vAgeNorm * 0.18, 0.0, 1.0);
 
-    // Backlit forward scatter (looking toward the low sun through wispy dust plumes)
+    // v55 Dual-lobe Mie sunbeam forward scatter + directional rim-glow
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     vec3 sunDirN = normalize(uSunDir3);
     float cosTheta = clamp(dot(viewDir, sunDirN), 0.0, 1.0);
-    float scatterGate = smoothstep(0.35, 0.90, cosTheta);
-    float forwardScatter = (pow(max(cosTheta, 0.0001), 2.2) * 0.56 + pow(max(cosTheta, 0.0001), 6.0) * 0.34) * scatterGate;
+    float scatterGate = smoothstep(0.30, 0.90, cosTheta);
+    float mieWide = pow(max(cosTheta, 0.0001), 2.4);
+    float mieTight = pow(max(cosTheta, 0.0001), 6.0);
+    float forwardScatter = (mieWide * 0.54 + mieTight * 0.46) * scatterGate;
     float edgeTranslucency = (1.0 - smoothstep(0.14, 0.72, mask)) * smoothstep(0.02, 0.22, mask);
 
     vec3 scatterColor = mix(amberMidScatter, goldenHighlight, 0.55 + 0.45 * edgeTranslucency);
-    vec3 rimColor = mix(uSunColor, goldenHighlight, 0.62);
+    vec3 rimColor = mix(uSunColor, vec3(1.0, 0.84, 0.56), 0.62);
+    float beamBoost = clamp(uSunbeamIntensity, 0.0, 1.8);
 
     vec3 baseCol = mix(surfaceShadow, surfaceSun * tex.rgb, litFactor);
-    // Warm amber subsurface glow on thin billowing fringes + dramatic backlit silver-lining
     vec3 col = baseCol
-      + scatterColor * (forwardScatter * mask * (0.30 + 0.28 * edgeTranslucency))
-      + rimColor * (edgeTranslucency * (0.14 + 0.20 * sunFacing + 0.18 * forwardScatter));
+      + scatterColor * (forwardScatter * mask * (0.34 + 0.32 * edgeTranslucency) * beamBoost)
+      + rimColor * (edgeTranslucency * (0.12 + 0.20 * sunFacing + 0.30 * mieTight) * beamBoost);
 
     // Subtle warm golden lift as plumes age and thin out in sunlight
     col = mix(col, amberMidScatter, vAgeNorm * 0.14);
@@ -620,6 +629,12 @@ export class TrailDustSprayVFX {
 
     this.dustCount = options.dustCount ?? DUST_POOL_SIZE;
     this.clodCount = options.clodCount ?? CLOD_POOL_SIZE;
+    const initTier = QUALITY_BUDGETS[options.quality] ? options.quality : 'high';
+    const initBudget = QUALITY_BUDGETS[initTier];
+    this._quality = initTier;
+    this._activeDustBudget = Math.min(this.dustCount, initBudget.dust);
+    this._activeClodBudget = Math.min(this.clodCount, initBudget.clod);
+    this._rateScale = initBudget.rateScale;
     this.gravity = options.gravity ?? GRAVITY;
     this._pixelRatio = resolvePixelRatio(options);
     this._projScale = 340.0;
@@ -717,8 +732,30 @@ export class TrailDustSprayVFX {
     if (this.dustMaterial?.uniforms?.uSunDir) {
       this.dustMaterial.uniforms.uSunDir.value.copy(this._sunDir2);
     }
+    if (this.dustMaterial?.uniforms?.uSunDirWorld) {
+      this.dustMaterial.uniforms.uSunDirWorld.value.copy(this._sunDir3);
+    }
     if (this.clodMaterial?.uniforms?.uSunDir3) {
       this.clodMaterial.uniforms.uSunDir3.value.copy(this._sunDir3);
+    }
+  }
+
+  setQuality(tier) {
+    if (this._disposed) return;
+    const key = QUALITY_BUDGETS[tier] ? tier : 'high';
+    const b = QUALITY_BUDGETS[key];
+    this._quality = key;
+    this._activeDustBudget = Math.max(1, Math.min(this.dustCount, b.dust));
+    this._activeClodBudget = Math.max(1, Math.min(this.clodCount, b.clod));
+    this._rateScale = b.rateScale;
+    this._dustCursor = this._dustCursor % this._activeDustBudget;
+    this._clodCursor = this._clodCursor % this._activeClodBudget;
+  }
+
+  setSunbeamIntensity(v) {
+    const val = Math.max(0.0, Math.min(1.8, Number(v) || 0.0));
+    if (this.dustMaterial?.uniforms?.uSunbeamIntensity) {
+      this.dustMaterial.uniforms.uSunbeamIntensity.value = val;
     }
   }
 
@@ -740,6 +777,9 @@ export class TrailDustSprayVFX {
       if (this.clodMaterial && this.clodMaterial.uniforms && this.clodMaterial.uniforms.uSunColor) {
         this.clodMaterial.uniforms.uSunColor.value.set(sunColor);
       }
+    }
+    if (fogColor != null && this.dustMaterial?.uniforms?.uHorizonColor) {
+      this.dustMaterial.uniforms.uHorizonColor.value.set(fogColor);
     }
   }
 
@@ -793,9 +833,13 @@ export class TrailDustSprayVFX {
         aColor: { array: this._dustColors, itemSize: 3, dynamic: true },
       });
       this.dustGeometry = built.geometry;
+      const horizonColor = options.fogColor
+        ? new THREE.Color(options.fogColor)
+        : new THREE.Color(0xc4aea8);
       this.dustMaterial = createDustSprayTSL({
         dustTexture: this.dustTexture,
         sunColor,
+        horizonColor,
         sunDir2: this._sunDir2,
         sunDir3: this._sunDir3,
         pixelRatio: this._pixelRatio,
@@ -824,6 +868,7 @@ export class TrailDustSprayVFX {
           uSunDir3: { value: this._sunDir3 },
           uPixelRatio: { value: this._pixelRatio },
           uProjScale: { value: this._projScale },
+          uSunbeamIntensity: { value: 1.0 },
         },
         vertexShader: DUST_VERTEX_SHADER,
         fragmentShader: DUST_FRAGMENT_SHADER,
@@ -925,7 +970,7 @@ export class TrailDustSprayVFX {
 
   _spawnDust(cx, cy, cz, fx, fy, fz, rx, ry, rz, surfaceRgb, intensity, speedMs, roll, isBurst, wetFactor = 0.0) {
     const i = this._dustCursor;
-    this._dustCursor = (i + 1) % this.dustCount;
+    this._dustCursor = (i + 1) % this._activeDustBudget;
     const i3 = i * 3;
 
     // Slight lateral & longitudinal spread biased outward along the lateral carve direction.
@@ -989,7 +1034,7 @@ export class TrailDustSprayVFX {
 
   _spawnClod(cx, cy, cz, fx, fy, fz, rx, ry, rz, surfaceRgb, intensity, speedMs, roll, isBurst, surfaceKey, wetFactor = 0.0) {
     const i = this._clodCursor;
-    this._clodCursor = (i + 1) % this.clodCount;
+    this._clodCursor = (i + 1) % this._activeClodBudget;
     const i3 = i * 3;
 
     const lateralJitter = (Math.random() - 0.5) * 0.20;
@@ -1172,7 +1217,9 @@ export class TrailDustSprayVFX {
 
       const brakeRear = typeof state.brakeRear === 'number'
         ? state.brakeRear
-        : (typeof state.rearBrake === 'number' ? state.rearBrake : (typeof state.brake === 'number' ? state.brake : 0.0));
+        : (typeof state.rearBrake === 'number'
+          ? state.rearBrake
+          : (typeof state.brakeR === 'number' ? state.brakeR : (typeof state.brake === 'number' ? state.brake : 0.0)));
 
       const rearLock01 = typeof state.rearLock01 === 'number' && Number.isFinite(state.rearLock01)
         ? Math.max(0.0, Math.min(1.0, state.rearLock01))
@@ -1191,9 +1238,13 @@ export class TrailDustSprayVFX {
         ? state.throttle
         : (typeof state.accel === 'number' ? state.accel : 0.0);
 
-      const landingImpact = typeof state.landingImpact === 'number'
+      const bottomOut = typeof state.bottomOutIntensity === 'number' && Number.isFinite(state.bottomOutIntensity)
+        ? Math.max(0.0, state.bottomOutIntensity)
+        : 0.0;
+      const landingImpactRaw = typeof state.landingImpact === 'number'
         ? state.landingImpact
         : (typeof state.landingImpulse === 'number' ? state.landingImpulse : 0.0);
+      const landingImpact = Math.max(landingImpactRaw, bottomOut * 1.15);
 
       const rawSurface = typeof state.surface === 'string'
         ? state.surface
@@ -1251,7 +1302,7 @@ export class TrailDustSprayVFX {
         const surfaceDustScale = surfaceKey === 'wood' ? 0.62 : (surfaceKey === 'rock_garden' ? 0.85 : 1.0);
         const cruiseFactor = Math.min(1.0, Math.max(0.0, (speedKmh - DUST_MIN_SPEED_KMH) / 14.0));
         const actionBoost = (isCarving || isHardBraking) ? 1.0 : (0.42 + cruiseFactor * 0.24);
-        const dustRate = (38.0 + intensity * 145.0) * actionBoost * carveBrakeBoost * lockDustBoost * loadRateScale * surfaceDustScale;
+        const dustRate = (38.0 + intensity * 145.0) * actionBoost * carveBrakeBoost * lockDustBoost * loadRateScale * surfaceDustScale * this._rateScale;
         this._dustEmitAccum += dustRate * clampedDt;
         const dustToSpawn = this._dustEmitAccum | 0;
         if (dustToSpawn > 0) {
@@ -1286,7 +1337,7 @@ export class TrailDustSprayVFX {
           slipLoadBoost * 0.55;
         const lockClodBoost = isRearLock ? (1.48 + lockExcess * 0.78) : 1.0;
         const surfaceClodScale = surfaceKey === 'wood' ? 0.45 : (surfaceKey === 'rock_garden' ? 1.22 : 1.18);
-        const clodRate = (18.0 + intensity * 52.0 * roostFactor) * lockClodBoost * loadRateScale * surfaceClodScale * lowSpeedFade;
+        const clodRate = (18.0 + intensity * 52.0 * roostFactor) * lockClodBoost * loadRateScale * surfaceClodScale * lowSpeedFade * this._rateScale;
         this._clodEmitAccum += clodRate * clampedDt;
         const clodToSpawn = this._clodEmitAccum | 0;
         if (clodToSpawn > 0) {

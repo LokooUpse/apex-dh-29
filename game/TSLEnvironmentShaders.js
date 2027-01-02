@@ -293,7 +293,7 @@ export function createAlpineStreamTSL({ flowSpeed, length: lenVal, width: widVal
   const { tslMod } = mods;
   const {
     uniform, attribute, uv, positionLocal, positionWorld, cameraPosition,
-    normalize, dot, max, pow, mix, smoothstep, clamp, sin, cos, vec2, vec3, float
+    normalize, dot, max, min, abs, pow, exp, mix, smoothstep, clamp, sin, cos, vec2, vec3, float
   } = tslMod;
   const { vnoise } = createTSLNoiseHelpers(tslMod);
 
@@ -317,40 +317,83 @@ export function createAlpineStreamTSL({ flowSpeed, length: lenVal, width: widVal
     .add(cos(vUv.x.mul(14.0).add(flowT.mul(3.1))).mul(0.014));
   const displacedPos = vec3(positionLocal.x, positionLocal.y.add(wave.mul(float(1.0).sub(aBankEdge.mul(0.7)))), positionLocal.z);
 
-  // Dual-layer flowing water noise
-  const p1 = vec2(vUv.x.mul(5.5), vUv.y.mul(16.0).sub(flowT.mul(2.1)));
-  const p2 = vec2(vUv.x.mul(11.0).add(1.7), vUv.y.mul(28.0).sub(flowT.mul(3.4)));
-  const n1 = vnoise(p1);
-  const n2 = vnoise(p2);
-  const ripple = n1.mul(0.6).add(n2.mul(0.4));
+  // Dual-layer flowing water heightfield + finite-difference physical normals
+  const sampleH = (uPos, vPos) => {
+    const q1 = vec2(uPos.mul(5.5), vPos.mul(16.0).sub(flowT.mul(2.1)));
+    const q2 = vec2(uPos.mul(11.5).add(1.7), vPos.mul(29.0).sub(flowT.mul(3.5)));
+    return vnoise(q1).mul(0.58).add(vnoise(q2).mul(0.42));
+  };
 
-  // Glacier turquoise shallow -> deep alpine slate-teal
-  const shallowCol = vec3(0.24, 0.56, 0.62);
-  const deepCol = vec3(0.07, 0.24, 0.34);
-  let col = mix(shallowCol, deepCol, clamp(aDepth.mul(1.25), 0.0, 1.0));
+  const eps = float(0.012);
+  const hC = sampleH(vUv.x, vUv.y);
+  const hX = sampleH(vUv.x.add(eps), vUv.y);
+  const hY = sampleH(vUv.x, vUv.y.add(eps));
+  const dHx = hX.sub(hC).mul(5.2);
+  const dHy = hY.sub(hC).mul(4.8);
+  const N = normalize(vec3(dHx.negate(), float(1.0), dHy.negate()));
 
-  // Perturbed surface normal for sky Fresnel & golden-hour sun glints
-  const N = normalize(vec3(n1.sub(0.5).mul(0.42), 1.0, n2.sub(0.5).mul(0.42)));
+  // Beer-Lambert glacial turquoise-emerald absorption + riverbed pebble caustics
+  const pCaust1 = vec2(vUv.x.mul(9.0).add(hC.mul(0.35)), vUv.y.mul(22.0).sub(flowT.mul(1.8)));
+  const pCaust2 = vec2(vUv.x.mul(13.0).sub(hC.mul(0.28)), vUv.y.mul(31.0).sub(flowT.mul(2.7)));
+  const cWeb = float(1.0).sub(abs(vnoise(pCaust1).sub(vnoise(pCaust2))));
+  const caustics = pow(max(cWeb, float(0.0001)), float(5.5)).mul(float(1.0).sub(clamp(aDepth.mul(1.15), 0.0, 0.92)));
+
+  const pebbleBed = vec3(0.30, 0.36, 0.34).add(vec3(0.46, 0.52, 0.44).mul(caustics.mul(0.65)));
+  const shallowCol = vec3(0.18, 0.54, 0.58);
+  const deepCol = vec3(0.04, 0.18, 0.27);
+  const absorb = float(1.0).sub(exp(aDepth.mul(-2.35)));
+  let col = mix(pebbleBed, mix(shallowCol, deepCol, clamp(aDepth.mul(1.2), 0.0, 1.0)), clamp(absorb.mul(0.86).add(0.14), 0.0, 1.0));
+
+  // Physical reflection vector R = reflect(-V, N) = 2*(N.V)*N - V
   const V = normalize(cameraPosition.sub(positionWorld));
   const L = normalize(uSunDir);
   const H = normalize(L.add(V));
+  const nDotV = clamp(dot(N, V), 0.0, 1.0);
+  const R = normalize(N.mul(nDotV.mul(2.0)).sub(V));
 
-  const fresnel = pow(float(1.0).sub(clamp(dot(N, V), 0.0, 1.0)), 3.2);
-  const skyRefl = vec3(0.78, 0.72, 0.68);
-  col = mix(col, skyRefl, clamp(fresnel.mul(0.68), 0.0, 0.72));
+  // Procedural golden-hour alpine environment reflection: sky gradient + sun corona + spruce/peak horizon
+  const rY = clamp(R.y, 0.0, 1.0);
+  const zenithCol = vec3(0.15, 0.34, 0.64);
+  const midSkyCol = vec3(0.56, 0.68, 0.85);
+  const horizonCol = vec3(1.00, 0.78, 0.52);
+  let envRefl = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.32, rY));
+  envRefl = mix(envRefl, zenithCol, smoothstep(0.28, 0.88, rY));
 
-  const spec = pow(max(dot(N, H), 0.0), 64.0).mul(1.35)
-    .add(pow(max(dot(N, H), 0.0), 14.0).mul(0.18));
-  col = col.add(vec3(1.0, 0.88, 0.68).mul(spec));
+  // Alpine ridge & spruce tree canopy reflection near the horizon band
+  const ridgeWave = sin(R.x.mul(9.0).add(R.z.mul(5.5))).mul(0.065)
+    .add(cos(R.x.mul(21.0).sub(R.z.mul(14.0))).mul(0.030))
+    .add(0.14);
+  const treeMask = float(1.0).sub(smoothstep(ridgeWave.sub(0.03), ridgeWave.add(0.04), rY));
+  const spruceRefl = mix(vec3(0.07, 0.14, 0.10), vec3(0.22, 0.28, 0.24), smoothstep(0.0, 0.16, rY));
+  envRefl = mix(envRefl, spruceRefl, treeMask.mul(0.76));
 
-  // Whitewater foam along banks, rapids, and cascade lip
-  const bankFoam = smoothstep(0.48, 0.92, aBankEdge.add(ripple.sub(0.45).mul(0.5)));
-  const rapidFoam = smoothstep(0.56, 0.88, ripple.add(aCascade.mul(0.52)));
+  // Reflected golden sun corona & crisp disc
+  const rDotL = max(dot(R, L), float(0.0001));
+  const sunCorona = pow(rDotL, float(18.0)).mul(0.45).add(pow(rDotL, float(220.0)).mul(2.2));
+  envRefl = envRefl.add(vec3(1.05, 0.86, 0.58).mul(sunCorona));
+
+  // Physical Schlick Fresnel (F0 = 0.04 for water)
+  const fresnelBase = max(float(1.0).sub(nDotV), float(0.0001));
+  const fresnel = float(0.04).add(float(0.96).mul(pow(fresnelBase, float(5.0))));
+  col = mix(col, envRefl, clamp(fresnel.mul(0.92), 0.04, 0.88));
+
+  // Tight golden-hour micro-wave specular sparkles
+  const nDotH = max(dot(N, H), float(0.0001));
+  const spec = pow(nDotH, float(96.0)).mul(1.55).add(pow(nDotH, float(18.0)).mul(0.16));
+  col = col.add(vec3(1.02, 0.88, 0.66).mul(spec));
+
+  // Bridge underpass shadow band (vUv.y ~ 0.53)
+  const bridgeBand = float(1.0).sub(smoothstep(0.03, 0.11, abs(vUv.y.sub(0.53))));
+  col = col.mul(float(1.0).sub(bridgeBand.mul(0.38)));
+
+  // Aerated whitewater foam along banks, rapids, and cascade lip
+  const bankFoam = smoothstep(0.48, 0.90, aBankEdge.add(hC.sub(0.45).mul(0.52)));
+  const rapidFoam = smoothstep(0.56, 0.88, hC.add(aCascade.mul(0.52)));
   const foamMask = clamp(bankFoam.mul(0.65).add(rapidFoam.mul(0.85)), 0.0, 1.0);
   col = mix(col, vec3(0.95, 0.97, 0.99), foamMask.mul(0.86));
 
   const edgeFade = float(1.0).sub(smoothstep(0.82, 1.0, aBankEdge));
-  const alpha = clamp(mix(0.62, 0.92, aDepth).add(foamMask.mul(0.28)).mul(edgeFade), 0.0, 0.96);
+  const alpha = clamp(mix(0.64, 0.94, aDepth).add(foamMask.mul(0.28)).mul(edgeFade), 0.0, 0.96);
 
   const mat = new MeshBasicNodeMaterial({
     transparent: true,
@@ -363,7 +406,6 @@ export function createAlpineStreamTSL({ flowSpeed, length: lenVal, width: widVal
   mat.uniforms = { uTime, uFlowSpeed, uLength, uWidth, uQuality, uSunDir };
   return mat;
 }
-
 export function createAlpineCascadeTSL({ flowSpeed, qualityLevel, sunDir }) {
   const mods = getTSLModules();
   if (!mods) return null;

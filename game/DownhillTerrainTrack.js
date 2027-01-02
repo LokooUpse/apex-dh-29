@@ -3371,8 +3371,8 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
     const isShrub = proto === foliageVars.forestShrub;
     const isLog = proto === foliageVars.mossyFallenLog;
     const absDist = isGrassClump
-      ? c.halfWidth + 0.25 + rng() * 1.15
-      : Math.max(2.9, c.halfWidth + 0.95) + rng() * 4.8;
+      ? c.halfWidth + 0.95 + rng() * 1.95
+      : Math.max(2.9, c.halfWidth + 1.05) + rng() * 4.8;
     const sLat = side * absDist;
     const cosY = Math.cos(c.yaw) || 1;
     const x = c.cx + sLat / cosY;
@@ -3388,6 +3388,7 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
       const yB = getBaseTerrainHeight(x + dx, z + dz);
       const ln = getTerrainNormal(x, z);
       _slopeNormalVec.set(ln.nx, ln.ny, ln.nz).normalize();
+      if (_slopeNormalVec.y < 0.74) continue;
       const slopeSink = 0.08 + clamp((1.0 - _slopeNormalVec.y) * 0.8, 0.0, 0.30);
       _yawQuat.setFromAxisAngle(_upVec, yaw);
       _instQuat.setFromUnitVectors(_upVec, _slopeNormalVec).multiply(_yawQuat);
@@ -3406,6 +3407,8 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
     } else {
       const fn = getTerrainNormal(x, z);
       _slopeNormalVec.set(fn.nx, fn.ny, fn.nz).normalize();
+      // v55.1: Never sprout grass, ferns, or shrubs out of steep granite rock walls or bare cutbanks
+      if (_slopeNormalVec.y < 0.90) continue;
       const slopeSink = 0.08 + clamp((1.0 - _slopeNormalVec.y) * 0.8, 0.0, 0.30);
       _instPos.set(x, y - slopeSink, z);
       _instEuler.set(0, yaw, 0);
@@ -3453,6 +3456,8 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
 
       const fn = getTerrainNormal(px, pz);
       _slopeNormalVec.set(fn.nx, fn.ny, fn.nz).normalize();
+      // v55.1: Synchronize bank undergrowth with AlpineTerrainMaterial rock cutoff (ny >= 0.84)
+      if (_slopeNormalVec.y < 0.90) continue;
       const slopeSink = 0.08 + clamp((1.0 - _slopeNormalVec.y) * 0.8, 0.0, 0.30);
 
       const sc = isShrub ? 0.85 + rng() * 0.60 : isGrassClump ? 0.80 + rng() * 0.45 : 0.82 + rng() * 0.58;

@@ -12,7 +12,7 @@
 const DEFAULT_SIZE = 1024;
 const DEFAULT_SEED = 0x517cc1b7;
 const DEFAULT_ANISOTROPY = 8;
-const DEFAULT_NORMAL_STRENGTH = 3.2;
+const DEFAULT_NORMAL_STRENGTH = 4.2;
 const LUG_PERIODS_V = 12; // Exact integer periods along V for seamless tiling
 
 function clamp(v, min, max) {
@@ -497,11 +497,11 @@ export function createTrailSkidTextures(THREE, options = {}) {
       let tG = lerp(17, 30, loamT);
       let tB = lerp(11, 20, loamT);
 
-      // Deep pressed lug pockets are even darker wet mud with slight ambient occlusion
-      const pocketAO = lugDepth * 0.58;
-      tR = lerp(tR, 19, pocketAO);
-      tG = lerp(tG, 12, pocketAO);
-      tB = lerp(tB, 8, pocketAO);
+      // Deep pressed lug pockets: darker damp compacted loam with strong crevice AO
+      const pocketAO = lugDepth * 0.72;
+      tR = lerp(tR, 14, pocketAO);
+      tG = lerp(tG, 9, pocketAO);
+      tB = lerp(tB, 6, pocketAO);
 
       // Longitudinal rubber/soil shear striations inside central trough
       const streakHighlight = Math.max(0, shearStreaks - 0.52) * 2.0 * troughMask * (1 - lugDepth * 0.65);
@@ -514,11 +514,11 @@ export function createTrailSkidTextures(THREE, options = {}) {
       tG += shearLip * 15;
       tB += shearLip * 9;
 
-      // Flanking displaced dry topsoil berms: #7c5b40 (124,91,64) -> #947254 (148,114,84)
+      // Lighter pushed-up dry topsoil berms for crisp 3D figure-ground contrast
       const bermT = clamp(clodNoise * 0.65 + microGrain * 0.3 + highGrit * 0.18 - 0.08, 0, 1);
-      const bR = lerp(124, 148, bermT);
-      const bG = lerp(91, 114, bermT);
-      const bB = lerp(64, 84, bermT);
+      const bR = lerp(136, 164, bermT);
+      const bG = lerp(102, 126, bermT);
+      const bB = lerp(72, 94, bermT);
 
       // Transition mid-soil tone between trough and dry berm
       const midR = lerp(66, 92, macroSoil);
@@ -543,14 +543,17 @@ export function createTrailSkidTextures(THREE, options = {}) {
       // Pressed wet mud lug pockets: 0.44..0.60
       // Compacted central trough: 0.56..0.72
       // Torn flanking dry dirt berms: bone-matte 0.93..0.99
-      const troughRough = 0.56 + microGrain * 0.14 - shearStreaks * 0.06;
-      const pocketRough = 0.44 + microGrain * 0.12 + highGrit * 0.04;
-      const bermRough = 0.93 + clodNoise * 0.04 + highGrit * 0.02;
+      const innerRimMask = smoothstep(0.20, 0.24, distCenter) * (1 - smoothstep(0.245, 0.29, distCenter));
+      const troughRough = 0.38 + microGrain * 0.12 - shearStreaks * 0.06;
+      const pocketRough = 0.28 + microGrain * 0.10 + highGrit * 0.04;
+      const rimRough = 0.34 + microGrain * 0.10;
+      const bermRough = 0.94 + clodNoise * 0.03 + highGrit * 0.02;
 
       let rough = lerp(0.84 + microGrain * 0.08, troughRough, troughMask);
       rough = lerp(rough, pocketRough, lugDepth * 0.92);
+      rough = lerp(rough, rimRough, innerRimMask * 0.85);
       rough = lerp(rough, bermRough, bermMask * 0.96);
-      roughField[idx] = clamp(rough, 0.42, 0.99);
+      roughField[idx] = clamp(rough, 0.28, 0.99);
 
       // --- Organic, jagged, torn multi-octave alpha mask along both outer edges ---
       // u < 0.06 and u > 0.94 fade organically to 0 with rough dirt crumbles.

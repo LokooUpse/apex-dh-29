@@ -418,6 +418,7 @@ async function initGame() {
       });
       csmShadow.fade = false; // r178 bug guard: keep fade=false
       sunLight.shadow.shadowNode = csmShadow;
+      postProcess?.setVolumetricRefs?.(sunLight, csmShadow);
       console.info('[APEX DH-29] CSMShadowNode active (3 cascades: 18m / 65m / 180m)');
     } catch (csmErr) {
       console.warn('[APEX DH-29] CSMShadowNode init skipped:', csmErr?.message || csmErr);
@@ -459,6 +460,7 @@ async function initGame() {
     isMobileLike ? { textureSize: 512 } : {}
   );
   const terrainMaterial = alpineTerrainMatBundle?.material || null;
+  terrainMaterial?.setQuality?.(currentQuality);
 
   let activeTrackId = DEFAULT_TRACK_ID;
   let track = null;
@@ -882,6 +884,7 @@ async function initGame() {
     if (camera.far !== nextCameraFar) {
       camera.far = nextCameraFar;
       camera.updateProjectionMatrix();
+      if (csmShadow?.camera) csmShadow.updateFrustums();
     }
 
     ragdollSystem?.reset?.();
@@ -1027,6 +1030,7 @@ async function initGame() {
       scenery?.setShadowQuality?.(currentQuality);
       courseTapeSystem?.setShadowQuality?.(currentQuality);
       atmosphereVfx?.setQuality?.(currentQuality);
+      dustVfx?.setQuality?.(currentQuality);
       trailSkidMarks?.setQuality?.(currentQuality);
       visorSplatter?.setQuality?.(currentQuality);
     }
@@ -1175,7 +1179,10 @@ async function initGame() {
   dustVfx = new TrailDustSprayVFX(THREE, scene, {
     pixelRatio: initialDpr,
     getGroundHeight: dynamicGetTerrainHeight,
-    sunDirection: SUN_DIR,
+    sunDirection: activeSunDir,
+    sunColor: sunLight.color,
+    fogColor: scene.fog.color,
+    quality: currentQuality,
   });
   atmosphereVfx = new TrailAtmosphereVFX(THREE, scene, {
     getGroundHeight: dynamicGetTerrainHeight,
@@ -1392,15 +1399,18 @@ async function initGame() {
     postParams.speedKmh = livePlaying ? (lastPhysicsState?.speedKmh || 0) : 0;
     postParams.isFpv = livePlaying && cameraMode === 'fpv';
     postParams.dt = dtSec;
+    camera.updateMatrixWorld();
     if ((currentQuality === 'medium' || currentQuality === 'high' || currentQuality === 'ultra') && postProcess?.setUltraSceneParams) {
-      camera.updateMatrixWorld();
       _tmpSunVec.copy(camera.position).addScaledVector(activeSunDir, 500);
       _tmpSunVec.project(camera);
       const sunScreenX = (_tmpSunVec.x + 1) * 0.5;
       const sunScreenY = (_tmpSunVec.y + 1) * 0.5;
 
       camera.getWorldDirection(_tmpCamForward);
-      const facing = Math.max(0, Math.min(1, (_tmpCamForward.dot(activeSunDir) + 0.12) / 1.12));
+      const sunDot = _tmpCamForward.dot(activeSunDir);
+      const facing = (sunDot > 0.0 && _tmpSunVec.z <= 1.0)
+        ? Math.max(0, Math.min(1, sunDot / 0.85))
+        : 0.0;
       const offX = Math.max(0, Math.abs(sunScreenX - 0.5) - 0.55);
       const offY = Math.max(0, Math.abs(sunScreenY - 0.5) - 0.55);
       const screenFade = Math.max(0, 1.0 - Math.hypot(offX, offY) * 1.45);
@@ -1408,15 +1418,38 @@ async function initGame() {
 
       _tmpSunViewDir.copy(activeSunDir).transformDirection(camera.matrixWorldInverse);
       const ragdollActive = Boolean(ragdollSystem?.isActive?.());
-      const dofStrength = (currentQuality === 'ultra' && !photoActiveNow && !tvActive && (gameState !== 'playing' || ragdollActive)) ? 1.0 : 0.0;
+      let dofStrength = 0.0;
+      let dofFocusDist = 6.0;
+      let dofFocusRange = 4.0;
+      if (currentQuality === 'high' || currentQuality === 'ultra') {
+        if (photoActiveNow) {
+          dofStrength = 0.75;
+          dofFocusDist = 5.5;
+          dofFocusRange = 3.5;
+        } else if (gameState === 'menu') {
+          dofStrength = 0.55;
+          dofFocusDist = 4.6;
+          dofFocusRange = 3.2;
+        } else if (gameState === 'finished' || ragdollActive) {
+          dofStrength = 0.55;
+          dofFocusDist = 6.0;
+          dofFocusRange = 4.0;
+        }
+      }
+      const canopyShade = Math.max(0, Math.min(1, 1.0 - sunVisible * 1.15)) * 0.65;
 
       postProcess.setUltraSceneParams({
         sunScreenX,
         sunScreenY,
         sunVisible,
         sunViewDir: _tmpSunViewDir,
+        sunDirWorld: activeSunDir,
         sunColor: sunLight.color,
         dofStrength,
+        dofFocusDist,
+        dofFocusRange,
+        canopyShade,
+        time: livingWorldTime,
       });
     }
     postProcess.render(scene, camera, postParams);
@@ -1508,7 +1541,7 @@ async function initGame() {
             0.35,
             Math.min(1.0, Math.max(rearBrake, slipRatio, bermCarve, landImp))
           );
-          trailSkidMarks.addPoint(rx, ry, rz, n.x, n.y, n.z, dirX, dirZ, intensity, slipRatio, 0.14);
+          trailSkidMarks.addPoint(rx, ry, rz, n.x, n.y, n.z, dirX, dirZ, intensity, slipRatio, 0.14, landImp);
         } else {
           trailSkidMarks.endStrip();
         }
@@ -2064,7 +2097,6 @@ async function initGame() {
         track?.terrainMaterial ||
         track?.terrainMesh?.material ||
         terrainMaterial;
-      postProcess?.setUltraMode?.(isUltra);
       terrainMat?.setUltraMode?.(isUltra, maxAniso);
       terrainMat?.setQuality?.(quality);
       backdrop?.setUltraMode?.(isUltra);
@@ -2081,6 +2113,8 @@ async function initGame() {
       postProcess?.setQuality?.(quality);
       postProcess?.setSsaoEnabled?.(quality === 'high' || quality === 'ultra');
       postProcess?.setHazeStrength?.(isUltra ? 0.36 : (quality === 'high' ? 0.28 : 0.0));
+      dustVfx?.setQuality?.(quality);
+      dustVfx?.setSunbeamIntensity?.(isUltra ? 1.35 : (quality === 'high' ? 1.15 : (quality === 'medium' ? 0.85 : 0.40)));
       markShadowMapDirty();
     }
 

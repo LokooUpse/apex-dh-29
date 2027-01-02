@@ -88,35 +88,45 @@ const MOTE_VERT = /* glsl */ `
   varying float vPhase;
   varying float vKind;
   varying float vFade;
+  varying float vMieWide;
+  varying float vMieTight;
 
   void main() {
     vColor = color;
     vPhase = aPhase;
     vKind = aKind;
 
-    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vec3 drift = vec3(
+      sin(uTime * 0.65 + aPhase * 1.7) * 0.16 + sin(uTime * 1.27 + aPhase * 3.1) * 0.06,
+      cos(uTime * 0.53 + aPhase * 2.3) * 0.12 + sin(uTime * 0.97 + aPhase * 1.3) * 0.04,
+      cos(uTime * 0.59 + aPhase * 1.1) * 0.16 + cos(uTime * 1.13 + aPhase * 2.7) * 0.06
+    );
+    vec4 worldPos = modelMatrix * vec4(position + drift, 1.0);
     vec4 mvPos = viewMatrix * worldPos;
     float dist = max(-mvPos.z, 0.1);
 
-    // Gentle lazy shimmer + near-lens/tighter far-box fade so motes stay localized
-    float shimmer = mix(0.72, 0.64, uUltraBoost) + mix(0.28, 0.36, uUltraBoost) * sin(uTime * 1.35 + aPhase);
-    float nearFade = smoothstep(1.6, 3.8, dist);
-    float farFade = 1.0 - smoothstep(7.0, 12.0, dist);
-
-    // Tighten height/sky fade and modulate by golden-hour sun-shaft alignment
     vec3 viewVec = worldPos.xyz - cameraPosition;
     float viewLen = max(length(viewVec), 0.001);
     vec3 viewDir = viewVec / viewLen;
-    float heightAboveCam = worldPos.y - cameraPosition.y;
-    float heightFade = 1.0 - smoothstep(0.35, 1.25, heightAboveCam);
-    float rayFade = 1.0 - smoothstep(0.01, 0.07, viewDir.y);
     vec3 sunDir = normalize(uSunDir);
-    float shaftLit = mix(0.0, 1.0, smoothstep(0.05, 0.85, dot(viewDir, sunDir)));
+    float cosTheta = clamp(dot(viewDir, sunDir), 0.0, 1.0);
+    float mieWide = pow(max(cosTheta, 0.0001), 2.5);
+    float mieTight = pow(max(cosTheta, 0.0001), 6.0);
+    float backlit = 0.14 + mieWide * 0.58 + mieTight * 0.68;
 
-    vFade = shimmer * nearFade * farFade * heightFade * rayFade * shaftLit;
+    vMieWide = mieWide;
+    vMieTight = mieTight;
 
-    float basePx = aSize * uPixelRatio * (150.0 / dist);
-    gl_PointSize = vFade > 0.005 ? clamp(basePx, 1.2, 4.0) : 0.0;
+    float shimmer = mix(0.72, 0.64, uUltraBoost) + mix(0.28, 0.36, uUltraBoost) * sin(uTime * 1.35 + aPhase);
+    float nearFade = smoothstep(1.2, 2.8, dist);
+    float farFade = 1.0 - smoothstep(8.5, 13.0, dist);
+    float rayFade = 1.0 - smoothstep(0.18, 0.58, viewDir.y);
+
+    vFade = shimmer * nearFade * farFade * rayFade * backlit;
+
+    float sizeBoost = 1.0 + mieTight * 0.32 + uUltraBoost * 0.15;
+    float basePx = aSize * sizeBoost * uPixelRatio * (150.0 / dist);
+    gl_PointSize = vFade > 0.004 ? clamp(basePx, 1.2, 4.4) : 0.0;
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -124,28 +134,28 @@ const MOTE_VERT = /* glsl */ `
 const MOTE_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
+  uniform float uUltraBoost;
   varying vec3 vColor;
   varying float vPhase;
   varying float vKind;
   varying float vFade;
+  varying float vMieWide;
+  varying float vMieTight;
 
   void main() {
     if (vFade <= 0.002) discard;
 
     vec2 p = gl_PointCoord - 0.5;
     float alpha = 0.0;
-    vec3 col = vColor;
+    float core = 0.0;
 
     if (vKind < 0.5) {
-      // Delicate golden-amber pollen mote with tight warm glow
       float r = length(p) * 2.0;
       if (r >= 1.0) discard;
-      float core = exp(-r * r * 6.5);
-      float halo = pow(max(1.0 - r, 0.0), 2.8);
+      core = exp(-r * r * 6.5);
+      float halo = pow(max(1.0 - r, 0.0001), 2.8);
       alpha = (core * 0.72 + halo * 0.28);
-      col = mix(vColor, vec3(1.0, 0.74, 0.32), core * 0.58);
     } else {
-      // Tiny backlit tumbling pine needle fleck
       float ang = vPhase + uTime * (0.45 + 0.25 * sin(vPhase));
       float ca = cos(ang);
       float sa = sin(ang);
@@ -155,10 +165,14 @@ const MOTE_FRAG = /* glsl */ `
       float shape = (1.0 - smoothstep(0.45, 1.0, along)) * (1.0 - smoothstep(0.25, 1.0, across));
       if (shape <= 0.002) discard;
       alpha = shape * 0.80;
-      col = mix(vColor, vec3(1.0, 0.70, 0.28), 0.50);
     }
 
-    float finalAlpha = alpha * vFade * uOpacity;
+    vec3 offAxisCol = mix(vColor * 0.72, vec3(0.86, 0.66, 0.34), 0.35);
+    vec3 flareCol = mix(vec3(1.0, 0.74, 0.28), vec3(1.0, 0.84, 0.48), core * 0.55);
+    float colMix = clamp(vMieWide * 0.75 + vMieTight * 0.45, 0.0, 1.0);
+    vec3 col = mix(offAxisCol, flareCol, colMix) * (1.0 + uUltraBoost * 0.18);
+
+    float finalAlpha = clamp(alpha * vFade * uOpacity, 0.0, 0.45);
     if (finalAlpha <= 0.002) discard;
     gl_FragColor = vec4(col, finalAlpha);
   }
@@ -387,7 +401,7 @@ export class TrailAtmosphereVFX {
     this._sunDir = this._normalizeSunDir(options.sunDir);
     this._track = options.track || null;
     this._maxZ = this._track?.finishZ || this._track?.manifest?.finishZ || options.maxZ || GOD_RAY_DEFAULT_MAX_Z;
-    this._moteOpacity = 0.07;
+    this._moteOpacity = 0.24;
     this._godRayOpacity = 0.12;
     this._godRayActiveCount = this._godRayCount;
 
@@ -1247,7 +1261,7 @@ export class TrailAtmosphereVFX {
     }
 
     if (isNodeRendererActive()) {
-      const built = buildInstancedQuadGeometry(THREE, this._needleCount, {
+      const built = buildInstancedQuadGeometry(THREE, this._needleMaxCount, {
         aPos: { array: positions, itemSize: 3 },
         aCol: { array: colors, itemSize: 3 },
         aSize: { array: sizes, itemSize: 1 },
@@ -1891,9 +1905,24 @@ export class TrailAtmosphereVFX {
     this._quality = q;
     const isUltra = q === 'ultra';
 
+    if (this._motes && this._moteGeom) {
+      const targetMotes = q === 'low'
+        ? 0
+        : (q === 'medium'
+            ? Math.min(this._moteCount, 96)
+            : (isUltra ? this._moteCount : Math.min(this._moteCount, 144)));
+      if (this._moteGeom.isInstancedBufferGeometry) {
+        this._moteGeom.instanceCount = targetMotes;
+      } else {
+        this._moteGeom.setDrawRange(0, targetMotes);
+      }
+      this._motes.visible = targetMotes > 0;
+    }
+
     if (this._moteMat?.uniforms) {
       if (this._moteMat.uniforms.uOpacity) {
-        this._moteMat.uniforms.uOpacity.value = isUltra ? this._moteOpacity * 1.20 : this._moteOpacity;
+        const opScale = q === 'medium' ? 0.85 : (isUltra ? 1.22 : 1.0);
+        this._moteMat.uniforms.uOpacity.value = this._moteOpacity * opScale;
       }
       if (this._moteMat.uniforms.uUltraBoost) {
         this._moteMat.uniforms.uUltraBoost.value = isUltra ? 1.0 : 0.0;

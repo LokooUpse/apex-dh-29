@@ -28,14 +28,14 @@ const QUALITY_MAX_SEGMENTS = {
 };
 
 const NORMAL_LIFT = 0.016;
-const BASE_LIP_LIFT = 0.022;     // Base raised berm height above terrain + normalLift
-const TRENCH_LIFT = 0.004;       // Inner trench edge height above normalLift
+const BASE_LIP_LIFT = 0.030;     // v57: taller displaced soil berms for stronger 3D silhouette
+const TRENCH_LIFT = 0.002;       // v57: deeper compressed inner trench hugging trail surface
 const MIN_STEP_DIST = 0.08;
 const MAX_STEP_DIST = 2.5;
 const DEFAULT_FADE_DURATION = 24.0;
-const MIN_WIDTH = 0.11;          // Crisp narrow straight braking rut
-const MAX_WIDTH = 0.25;          // Deep wide berm drift gouge
-const REF_BASE_WIDTH = 0.14;
+const MIN_WIDTH = 0.15;          // v57: narrow braking rut (2.5" DH tire + berms)
+const MAX_WIDTH = 0.34;          // v57: deep wide berm drift / hard-landing gouge
+const REF_BASE_WIDTH = 0.16;
 const UV_REPEAT_LENGTH = 0.62;   // Meters per full V tile (prevents lug stretch)
 
 // 4-vertex cross-section layout across track width
@@ -95,7 +95,7 @@ export function createTrailSkidMarks(THREE, options = {}) {
   const textures = createTrailSkidTextures(THREE, options);
 
   const normalScaleVal =
-    typeof options.normalScale === 'number' ? options.normalScale : 1.45;
+    typeof options.normalScale === 'number' ? options.normalScale : 1.85;
   const normalScaleVec =
     options.normalScale && typeof options.normalScale.isVector2 !== 'undefined'
       ? options.normalScale
@@ -371,7 +371,8 @@ export function createTrailSkidMarks(THREE, options = {}) {
     dirZ = 1,
     intensity = 1.0,
     slipRatio = 0.4,
-    baseWidth = REF_BASE_WIDTH
+    baseWidth = REF_BASE_WIDTH,
+    impactFactor = 0.0
   ) {
     // Safely normalize terrain normal
     let nLen = Math.hypot(nx, ny, nz);
@@ -387,19 +388,20 @@ export function createTrailSkidMarks(THREE, options = {}) {
 
     const inten = clamp(intensity, 0, 1);
     const slip = clamp(slipRatio, 0, 1);
+    const imp = clamp(impactFactor, 0, 1);
 
-    // Physically responsive width: 0.19m (straight braking rut) -> 0.44m (wide drift gouge)
-    const rawW = MIN_WIDTH + slip * (MAX_WIDTH - MIN_WIDTH);
+    // Physically responsive width: 0.15m (braking rut) -> 0.34m+ (berm carve / hard landing)
+    const rawW = MIN_WIDTH + Math.max(slip, imp * 0.85) * (MAX_WIDTH - MIN_WIDTH);
     const widthScale = baseWidth > 0 ? baseWidth / REF_BASE_WIDTH : 1.0;
-    const halfW = clamp(rawW * widthScale, MIN_WIDTH, MAX_WIDTH) * 0.5;
+    const halfW = clamp(rawW * widthScale, MIN_WIDTH, MAX_WIDTH * 1.15) * 0.5;
 
-    // Berm lip elevation scales with intensity * (0.6 + 0.6 * slipRatio)
-    const lipFactor = inten * (0.6 + 0.6 * slip);
+    // Berm lip elevation scales with intensity, slip, and landing impact
+    const lipFactor = inten * (0.65 + 0.65 * slip + 0.45 * imp);
     const lipLift = BASE_LIP_LIFT * lipFactor;
 
-    // Steeper flank normal tilt when heavy drifting carves taller dirt berms
-    const tiltOut = 0.28 + clamp(lipFactor, 0, 1.2) * 0.30;
-    const tiltIn = 0.22 + clamp(lipFactor, 0, 1.2) * 0.26;
+    // Steeper flank normal tilt catches raking low-angle sunlight cleanly
+    const tiltOut = 0.32 + clamp(lipFactor, 0, 1.4) * 0.32;
+    const tiltIn = 0.28 + clamp(lipFactor, 0, 1.4) * 0.28;
 
     // Distance gate vs previous sample
     if (hasPrev) {

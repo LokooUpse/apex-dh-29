@@ -145,11 +145,12 @@ function buildSobelNormalData(heightField, size, strength = 2.6) {
       ny *= invLen;
       nz *= invLen;
 
+      const hByte = clamp(Math.round(heightField[y * size + x] * 255), 0, 255);
       const idx = (y * size + x) * 4;
       data[idx]     = Math.round((nx * 0.5 + 0.5) * 255);
       data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
       data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      data[idx + 3] = 255;
+      data[idx + 3] = hByte; // v57: linear heightfield packed in alpha for zero-sampler TSL POM
     }
   }
   return data;
@@ -825,7 +826,7 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
       uniform, texture, positionWorld, normalWorldGeometry, cameraPosition,
       vertexColor, uv, normalMap, Fn, Loop, If, Break,
       vec2, vec3, float, int,
-      mix, clamp, smoothstep, pow, abs, max, min, dot, normalize, length,
+      mix, clamp, smoothstep, pow, abs, max, min, dot, normalize, length, cross,
       sin, cos, dFdx, dFdy, select
     } = tslMod;
     const { vnoise, fbm3 } = createTSLNoiseHelpers(tslMod);
@@ -836,8 +837,10 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     const uDetailStrength = uniform(detailStrength);
     const uAlpineSunDir = uniform(new THREE.Vector3(0.58, 0.28, 0.76).normalize());
     const uUltraMode = uniform(0.0);
-    const uPomSteps = uniform(4, 'int'); // 4 on Medium/High, 6 on Ultra (updated in setUltraMode)
-    const uPomDepthScale = uniform(0.068);
+    const uPomSteps = uniform(6, 'int');       // v57: 0 on Low/Med, 6 on High, 10 on Ultra
+    const uPomShadowSteps = uniform(2, 'int'); // v57: 0 on Low/Med, 2 on High, 3 on Ultra
+    const uPomDepthScale = uniform(0.078);
+    const uPomShadowStrength = uniform(0.42);
 
     const uCloudTime = uniform(0.0);
     const uCloudShadowStrength = uniform(0.28);
@@ -860,7 +863,9 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
       uAlpineSunDir,
       uUltraMode,
       uPomSteps,
+      uPomShadowSteps,
       uPomDepthScale,
+      uPomShadowStrength,
       uTriSlateStrength,
     };
 
@@ -901,33 +906,53 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     // Precompute screen-space UV derivatives in UNIFORM control flow for WGSL-safe POM sampling
     const nearUvDx = dFdx(baseNearUv);
     const nearUvDy = dFdy(baseNearUv);
+    const rockPomDx = dFdx(baseNearUv.mul(0.72));
+    const rockPomDy = dFdy(baseNearUv.mul(0.72));
 
-    // TSL Parallax Occlusion Mapping (POM): ray-marched height displacement
-    // Distance-gated with smoothstep(28.0, 14.0, camDist) -> 0 fragment loop cost beyond 28m.
     const camVec = cameraPosition.sub(wp);
     const camDist = length(camVec);
-    const pomFade = smoothstep(28.0, 14.0, camDist);
+    // v57 Distance fade: full relief 0..12m in front of wheel, smoothly fades to 0 by 20m
+    const pomFade = float(1.0).sub(smoothstep(12.0, 20.0, camDist));
     const viewDirW = normalize(camVec);
+    const sunDirW = normalize(uAlpineSunDir);
+
+    // Orthonormal tangent basis (aligned to world XZ trail plane on ground, cross-safe on cliffs)
+    const refUp = select(absWn.y.lessThan(0.92), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    const pomT = normalize(cross(refUp, wn));
+    const pomB = normalize(cross(wn, pomT));
+
+    const viewDirTS = vec3(
+      dot(viewDirW, pomT),
+      dot(viewDirW, pomB),
+      max(abs(dot(viewDirW, wn)), float(0.28)) // v57 grazing angle clamp
+    );
+    const sunDirTS = vec3(
+      dot(sunDirW, pomT),
+      dot(sunDirW, pomB),
+      max(dot(sunDirW, wn), float(0.0))
+    );
 
     const _pomEnabled = typeof location === 'undefined' || !String(location.search || '').includes('pom=0');
-    const pomUvOffset = vec2(0.0, 0.0).toVar();
-    if (_pomEnabled) {
-      // Contrast-boosted single-fetch WGSL-safe POM height (precomputed derivatives)
-      const samplePomHeight = Fn(([sampleUv]) => {
-        const dCol = texture(dirtTex, sampleUv).grad(nearUvDx, nearUvDy).rgb;
-        const rawLuma = dot(dCol, vec3(0.299, 0.587, 0.114));
-        return clamp(rawLuma.mul(1.55).sub(0.22), 0.0, 1.0);
-      });
+    const rockPomWeight = clamp(effectiveRockMask.mul(float(0.65)), 0.0, 1.0);
+    const samplePomHeight = Fn(([sampleUv]) => {
+      const hDirt = texture(dirtNorm, sampleUv).grad(nearUvDx, nearUvDy).a;
+      const hRock = texture(rockNorm, sampleUv.mul(0.72)).grad(rockPomDx, rockPomDy).a;
+      return clamp(mix(hDirt, hRock, rockPomWeight), 0.0, 1.0);
+    });
 
-      const pomActiveWeight = dirtMask.mul(pomFade).mul(float(1.0).sub(slateBlend));
-      If(pomActiveWeight.greaterThan(0.03), () => {
-        const stepCountF = float(uPomSteps);
+    const computePom = Fn(() => {
+      const outOffset = vec2(0.0, 0.0).toVar();
+      const outShadow = float(1.0).toVar();
+      const pomActiveWeight = clamp(max(dirtMask, effectiveRockMask.mul(0.78)), 0.0, 1.0).mul(pomFade);
+      const pomGate = pomActiveWeight.greaterThan(0.02).and(uPomSteps.greaterThan(int(0)));
+
+      If(pomGate, () => {
+        const stepCountF = max(float(uPomSteps), float(1.0));
         const layerStep = float(1.0).div(stepCountF);
-        const viewZ = max(abs(dot(viewDirW, wn)), 0.38);
         const maxOffset = clamp(
-          viewDirW.xz.div(viewZ).mul(uPomDepthScale).mul(pomFade),
-          vec2(-0.075, -0.075),
-          vec2(0.075, 0.075)
+          viewDirTS.xy.div(viewDirTS.z).mul(uPomDepthScale).mul(pomFade),
+          vec2(-0.085, -0.085),
+          vec2(0.085, 0.085)
         );
         const deltaUv = maxOffset.div(stepCountF);
 
@@ -937,13 +962,10 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
         const prevUv = curUv.toVar();
         const prevMapDepth = curMapDepth.toVar();
 
-        Loop({ start: int(0), end: int(6), type: 'int', condition: '<' }, ({ i }) => {
-          If(i.greaterThanEqual(uPomSteps), () => {
-            Break();
-          });
-          If(curLayerDepth.greaterThanEqual(curMapDepth), () => {
-            Break();
-          });
+        // Uniform control flow bound int(10); High breaks at 6, Ultra runs up to 10
+        Loop({ start: int(0), end: int(10), type: 'int', condition: '<' }, ({ i }) => {
+          If(i.greaterThanEqual(uPomSteps), () => { Break(); });
+          If(curLayerDepth.greaterThanEqual(curMapDepth), () => { Break(); });
           prevUv.assign(curUv);
           prevMapDepth.assign(curMapDepth);
           curUv.subAssign(deltaUv);
@@ -951,6 +973,7 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
           curMapDepth.assign(float(1.0).sub(samplePomHeight(curUv)));
         });
 
+        // Linear interpolation refinement between the last two depth layers
         const afterDepth = curMapDepth.sub(curLayerDepth);
         const beforeDepth = prevMapDepth.sub(curLayerDepth.sub(layerStep));
         const denom = afterDepth.sub(beforeDepth);
@@ -960,9 +983,42 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
           float(0.0)
         );
         const finalPomUv = mix(curUv, prevUv, interpW);
-        pomUvOffset.assign(finalPomUv.sub(baseNearUv).mul(pomActiveWeight));
+        outOffset.assign(finalPomUv.sub(baseNearUv).mul(pomActiveWeight));
+
+        // v57 Micro Self-Shadowing: 2-3 step soft horizon occlusion test along uAlpineSunDir
+        If(sunDirTS.z.greaterThan(0.04).and(uPomShadowSteps.greaterThan(int(0))), () => {
+          const hitH = samplePomHeight(finalPomUv);
+          const shStepCountF = max(float(uPomShadowSteps), float(1.0));
+          const shDir = clamp(
+            sunDirTS.xy.div(max(sunDirTS.z, float(0.28))).mul(uPomDepthScale).mul(1.15),
+            vec2(-0.075, -0.075),
+            vec2(0.075, 0.075)
+          );
+          const shDeltaUv = shDir.div(shStepCountF);
+          const occMax = float(0.0).toVar();
+          const shUv = finalPomUv.toVar();
+
+          Loop({ start: int(1), end: int(4), type: 'int', condition: '<=' }, ({ i }) => {
+            If(i.greaterThan(uPomShadowSteps), () => { Break(); });
+            shUv.addAssign(shDeltaUv);
+            const tRay = float(i).div(shStepCountF);
+            const sampleH = samplePomHeight(shUv);
+            const diff = sampleH.sub(hitH.add(tRay.mul(0.04)));
+            const occ = max(diff, float(0.0)).mul(float(1.0).sub(tRay.mul(0.35))).mul(2.4);
+            occMax.assign(max(occMax, occ));
+          });
+
+          const rawSh = float(1.0).sub(clamp(occMax, 0.0, 1.0).mul(uPomShadowStrength).mul(pomActiveWeight));
+          outShadow.assign(clamp(rawSh, 0.56, 1.0));
+        });
       });
-    }
+
+      return vec3(outOffset.x, outOffset.y, outShadow);
+    });
+
+    const pomRes = _pomEnabled ? computePom() : vec3(0.0, 0.0, 1.0);
+    const pomUvOffset = pomRes.xy;
+    const pomMicroShadow = pomRes.z;
 
     const nearUv = baseNearUv.add(pomUvOffset);
 
@@ -971,9 +1027,9 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     const triSum = max(triPow.x.add(triPow.y).add(triPow.z), 0.0001);
     const triW = triPow.div(triSum);
 
-    const rockUvX = wp.zy.mul(rockScale);
-    const rockUvY = wp.xz.mul(rockScale).add(pomUvOffset.mul(0.35));
-    const rockUvZ = wp.xy.mul(rockScale);
+    const rockUvX = wp.zy.mul(rockScale).add(pomUvOffset.mul(0.45));
+    const rockUvY = wp.xz.mul(rockScale).add(pomUvOffset.mul(0.55));
+    const rockUvZ = wp.xy.mul(rockScale).add(pomUvOffset.mul(0.45));
 
     const rockRaw = texture(rockTex, rockUvX).rgb.mul(triW.x)
       .add(texture(rockTex, rockUvY).rgb.mul(triW.y))
@@ -1049,6 +1105,7 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     const cloudN = fbm3(cloudUv);
     const cloudShadow = smoothstep(0.44, 0.76, cloudN).mul(uCloudShadowStrength);
     surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(0.58, 0.66, 0.80)), cloudShadow);
+    surfaceCol = surfaceCol.mul(pomMicroShadow); // v57 crisp pebble/rut/fissure micro self-shadowing
 
     // Stage 3A: Trail-Corridor Racing-Line Rut & Shoulder Masks (uv.x=0.5 centerline + linear vCol luma)
     const trackUv = uv();
@@ -1221,10 +1278,13 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     const on = Boolean(enabled);
     shaderUniforms.uUltraMode.value = on ? 1.0 : 0.0;
     if (shaderUniforms.uPomSteps) {
-      shaderUniforms.uPomSteps.value = on ? 6 : 4;
+      shaderUniforms.uPomSteps.value = on ? 10 : 6;
+    }
+    if (shaderUniforms.uPomShadowSteps) {
+      shaderUniforms.uPomShadowSteps.value = on ? 3 : 2;
     }
     if (shaderUniforms.uPomDepthScale) {
-      shaderUniforms.uPomDepthScale.value = on ? 0.082 : 0.068;
+      shaderUniforms.uPomDepthScale.value = on ? 0.090 : 0.072;
     }
     const cap = Number.isFinite(Number(maxAniso)) && Number(maxAniso) > 0 ? Number(maxAniso) : 16;
     const targetAniso = on ? Math.min(cap, 16) : Math.min(cap, 8);
@@ -1255,6 +1315,18 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     }
     if (shaderUniforms?.uTriSlateStrength) {
       shaderUniforms.uTriSlateStrength.value = slateVal;
+    }
+    const pomStepsVal = q === 'ultra' ? 10 : (q === 'high' ? 6 : 0);
+    const pomShadowStepsVal = q === 'ultra' ? 3 : (q === 'high' ? 2 : 0);
+    const pomDepthVal = q === 'ultra' ? 0.090 : (q === 'high' ? 0.072 : 0.0);
+    if (shaderUniforms?.uPomSteps) {
+      shaderUniforms.uPomSteps.value = pomStepsVal;
+    }
+    if (shaderUniforms?.uPomShadowSteps) {
+      shaderUniforms.uPomShadowSteps.value = pomShadowStepsVal;
+    }
+    if (shaderUniforms?.uPomDepthScale) {
+      shaderUniforms.uPomDepthScale.value = pomDepthVal;
     }
   };
   material.setQuality = setQuality;

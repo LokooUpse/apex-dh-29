@@ -4012,7 +4012,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       receiveShadow: receiveShadows,
     });
 
-    const zStartSafe = Math.max(zMin + 2.0, startZ + 4.0);
+    const zStartSafe = Math.max(zMin + 2.0, startZ + 14.0);
     const zEndSafe = Math.max(zStartSafe + 1.0, zMax - 2.0);
     const introCobbleTarget = Math.min(Math.floor(surfaceCobbleCount * 0.10), 85);
     const zIntroEnd = Math.min(zEndSafe, zStartSafe + 28.0);
@@ -4174,7 +4174,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     geometries.push(rootletGeo);
 
     const rootletMat = new THREE.MeshStandardMaterial({
-      color: 0xf2ece2,
+      color: 0xc8b298,
       map: sharedBarkTextures.map || null,
       normalMap: sharedBarkTextures.normalMap || null,
       normalScale: new THREE.Vector2(0.75, 0.75),
@@ -4191,7 +4191,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       receiveShadow: receiveShadows,
     });
 
-    const zStartRoot = Math.max(zMin + 4.0, startZ + 4.0);
+    const zStartRoot = Math.max(zMin + 4.0, startZ + 18.0);
     const zEndRoot = Math.max(zStartRoot + 1.0, zMax - 4.0);
     const introRootTarget = Math.min(Math.floor(surfaceRootletCount * 0.12), 56);
     const zIntroRootEnd = Math.min(zEndRoot, zStartRoot + 28.0);
@@ -4210,7 +4210,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       for (let c = 0; c < clusterSize; c++) {
         const z = clamp(baseZ + (c > 0 ? randRange(rand, -0.85, 0.85) : 0), zStartRoot, zEndRoot);
         const center = c === 0 ? baseCenter : safeGetTrackCenter(track, z);
-        const dist = center.halfWidth * randRange(rand, 0.42, 0.96);
+        const dist = center.halfWidth * randRange(rand, 0.58, 0.98);
         const cosY = Math.cos(center.yaw);
         const sinY = Math.sin(center.yaw);
         const x = center.cx + side * dist * cosY;
@@ -4228,21 +4228,17 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         const dz = -Math.sin(edgeYaw) * halfLen;
         const yA = safeGetTerrainHeight(track, x - dx, wz - dz, y);
         const yB = safeGetTerrainHeight(track, x + dx, wz + dz, y);
-        const groundedY = Math.min(y, (yA + yB) * 0.5) - 0.002;
+        // v54: Seat continuously against higher center dirt surface so arch never clips into dashed grey scraps
+        const groundedY = Math.max(y, (yA + yB) * 0.5) - 0.004;
 
         dummy.position.set(x, groundedY, wz);
         dummy.quaternion.copy(alignQuat).multiply(yawQuat);
         dummy.scale.set(s, randRange(rand, 0.94, 1.22), randRange(rand, 0.96, 1.32));
         dummy.updateMatrix();
 
-        // v53.1: Natural weathered grey-brown trail roots (lifted to prevent black-scratch aliasing)
-        const tone = randRange(rand, 0.62, 0.82);
-        const isSunBleached = rand() < 0.38;
-        if (isSunBleached) {
-          color.setRGB(tone * 1.06, tone * 1.00, tone * 0.91);
-        } else {
-          color.setRGB(tone * 1.10, tone * 0.95, tone * 0.78);
-        }
+        // v54: Warm damp alpine bark-umber tones (never pale grey contrast in shadowed dirt)
+        const tone = randRange(rand, 0.34, 0.52);
+        color.setRGB(tone * 1.16, tone * 0.90, tone * 0.66);
         rootletLayer.add(dummy.matrix, color);
         placedSurfaceRootlets++;
       }

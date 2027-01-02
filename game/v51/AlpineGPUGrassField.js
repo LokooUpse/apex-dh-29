@@ -19,9 +19,9 @@ const HALF_WHEELBASE_FALLBACK = 0.640;
 
 const QUALITY_TIERS = {
   low:    { enabled: false, count: 0,     span: 36, mapSize: 0  },
-  medium: { enabled: true,  count: 10000, span: 36, mapSize: 48 }, // ~7.7 blades/m²
-  high:   { enabled: true,  count: 22000, span: 42, mapSize: 64 }, // ~12.5 blades/m²
-  ultra:  { enabled: true,  count: 40000, span: 50, mapSize: 64 }, // ~16.0 blades/m²
+  medium: { enabled: true,  count: 3600,  span: 36, mapSize: 48 }, // 3600 tufts = 10,800 fine blades
+  high:   { enabled: true,  count: 7500,  span: 42, mapSize: 64 }, // 7500 tufts = 22,500 fine blades
+  ultra:  { enabled: true,  count: 13500, span: 50, mapSize: 64 }, // 13500 tufts = 40,500 fine blades
 };
 
 const MAX_BLADES = QUALITY_TIERS.ultra.count;
@@ -67,35 +67,60 @@ function mulberry32(seed) {
 }
 
 function buildBladeGeometry(THREE) {
-  // 5-vertex tapered, gently curved alpine blade (3 triangles, no alpha test)
-  const w = 0.135;
-  const h = 0.50;
-  const zCurve = 0.11;
+  // v55.1: Slender 3-blade natural alpine grass tuft (9 triangles, fine 2.2cm blades, 16-26cm tall)
+  // Eliminates giant cartoon origami spikes while multiplying visual blade density 3x per instance.
+  const blades = [
+    { angle: 0.0,   offX:  0.000, offZ:  0.014, w: 0.022, h: 0.25, curve: 0.095 },
+    { angle: 2.15,  offX: -0.018, offZ: -0.010, w: 0.020, h: 0.20, curve: 0.085 },
+    { angle: 4.25,  offX:  0.019, offZ: -0.009, w: 0.018, h: 0.15, curve: 0.072 },
+  ];
 
-  const positions = new Float32Array([
-    -w * 0.50, 0.0,       0.0,           // v0 root-left
-     w * 0.50, 0.0,       0.0,           // v1 root-right
-    -w * 0.36, h * 0.52,  zCurve * 0.36, // v2 mid-left
-     w * 0.36, h * 0.52,  zCurve * 0.36, // v3 mid-right
-     0.0,      h,         zCurve,        // v4 pointed apex
-  ]);
+  const posList = [];
+  const normList = [];
+  const htList = [];
+  const idxList = [];
 
-  const normals = new Float32Array([
-    -0.25, 0.25, 0.93,
-     0.25, 0.25, 0.93,
-    -0.20, 0.42, 0.88,
-     0.20, 0.42, 0.88,
-     0.00, 0.65, 0.76,
-  ]);
+  for (let b = 0; b < blades.length; b++) {
+    const { angle, offX, offZ, w, h, curve } = blades[b];
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    const base = b * 5;
 
-  const heightT = new Float32Array([0.0, 0.0, 0.52, 0.52, 1.0]);
-  const indices = [0, 1, 2, 1, 3, 2, 2, 3, 4];
+    const pts = [
+      [-w * 0.50, 0.0,      0.0],
+      [ w * 0.50, 0.0,      0.0],
+      [-w * 0.30, h * 0.54, curve * 0.38],
+      [ w * 0.30, h * 0.54, curve * 0.38],
+      [ 0.0,      h,        curve],
+    ];
+    const nrms = [
+      [-0.22, 0.35, 0.91],
+      [ 0.22, 0.35, 0.91],
+      [-0.16, 0.52, 0.84],
+      [ 0.16, 0.52, 0.84],
+      [ 0.00, 0.72, 0.69],
+    ];
+    const hts = [0.0, 0.0, 0.54, 0.54, 1.0];
+
+    for (let i = 0; i < 5; i++) {
+      const [lx, ly, lz] = pts[i];
+      posList.push(lx * ca - lz * sa + offX, ly, lx * sa + lz * ca + offZ);
+      const [nx, ny, nz] = nrms[i];
+      normList.push(nx * ca - nz * sa, ny, nx * sa + nz * ca);
+      htList.push(hts[i]);
+    }
+    idxList.push(
+      base + 0, base + 1, base + 2,
+      base + 1, base + 3, base + 2,
+      base + 2, base + 3, base + 4
+    );
+  }
 
   const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geom.setAttribute('aHeightT', new THREE.BufferAttribute(heightT, 1));
-  geom.setIndex(indices);
+  geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posList), 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normList), 3));
+  geom.setAttribute('aHeightT', new THREE.BufferAttribute(new Float32Array(htList), 1));
+  geom.setIndex(idxList);
   return geom;
 }
 
@@ -266,14 +291,14 @@ export class AlpineGPUGrassField {
     //   ~15% tall wild stalks/tufts   (1.28–1.68x)
     const bladeHash = aBladeSeed.w;
     const tierHash = fract(bladeHash.mul(13.71).add(clumpFactor.mul(0.55)));
-    const hShort = mix(0.42, 0.72, bladeHash);
-    const hMid   = mix(0.85, 1.18, bladeHash);
-    const hTall  = mix(1.28, 1.68, bladeHash);
-    const isMid  = smoothstep(0.38, 0.46, tierHash);
-    const isTall = smoothstep(0.82, 0.90, tierHash);
-    const clumpBoost = mix(0.82, 1.16, clumpFactor);
+    const hShort = mix(0.55, 0.80, bladeHash);
+    const hMid   = mix(0.82, 1.06, bladeHash);
+    const hTall  = mix(1.08, 1.28, bladeHash);
+    const isMid  = smoothstep(0.40, 0.48, tierHash);
+    const isTall = smoothstep(0.84, 0.92, tierHash);
+    const clumpBoost = mix(0.80, 1.12, clumpFactor);
     const heightVar = mix(mix(hShort, hMid, isMid), hTall, isTall).mul(clumpBoost);
-    const widthVar = mix(0.95, 1.28, bladeHash).mul(mix(1.08, 0.78, isTall));
+    const widthVar = mix(0.82, 1.12, bladeHash).mul(mix(1.04, 0.84, isTall));
 
     // v53.1: Per-blade world-space edge noise dithering (breaks up coarse DataTexture texels)
     const eN1 = sin(worldXZ.x.mul(0.83).add(worldXZ.y.mul(0.67))).mul(0.5).add(0.5);
@@ -330,18 +355,18 @@ export class AlpineGPUGrassField {
     // Fragment shading (v53.1): rich alpine linear-RGB palette calibrated so shadowed bank grass
     // stays readable meadow/forest green instead of crushing to near-black.
     const heightAO = mix(0.86, 1.05, tClamp(heightVar.sub(0.42).div(1.26), 0.0, 1.0));
-    const ao = mix(0.42, 0.98, smoothstep(0.0, 0.72, aHeightT)).mul(heightAO);
+    const ao = mix(0.24, 0.95, smoothstep(0.0, 0.68, aHeightT)).mul(heightAO);
 
-    const rootCol = mix(vec3(0.0185, 0.0410, 0.0155), vec3(0.0265, 0.0590, 0.0210), clumpFactor);
-    const midCool = vec3(0.0310, 0.0880, 0.0305);
-    const midWarm = mix(vec3(0.0420, 0.1040, 0.0285), vec3(0.0680, 0.1520, 0.0360), bladeHash);
+    const rootCol = mix(vec3(0.0120, 0.0250, 0.0100), vec3(0.0190, 0.0360, 0.0140), clumpFactor);
+    const midCool = vec3(0.0240, 0.0540, 0.0200);
+    const midWarm = mix(vec3(0.0340, 0.0640, 0.0200), vec3(0.0480, 0.0780, 0.0240), bladeHash);
     const midCol  = mix(midCool, midWarm, smoothstep(0.22, 0.78, clumpFactor));
 
-    const tipCool   = vec3(0.1180, 0.1980, 0.0440);
-    const tipOchreA = vec3(0.1620, 0.2280, 0.0430);
-    const tipOchreB = vec3(0.2620, 0.3180, 0.0600);
-    const tipWarm   = mix(tipOchreA, tipOchreB, smoothstep(0.55, 0.96, bladeHash).mul(mix(0.45, 1.0, isTall)));
-    const tipCol    = mix(tipCool, tipWarm, smoothstep(0.18, 0.78, clumpFactor));
+    const tipCool   = vec3(0.0620, 0.0980, 0.0320);
+    const tipOchreA = vec3(0.0880, 0.1120, 0.0340);
+    const tipOchreB = vec3(0.1280, 0.1360, 0.0420);
+    const tipWarm   = mix(tipOchreA, tipOchreB, smoothstep(0.58, 0.96, bladeHash).mul(mix(0.40, 0.95, isTall)));
+    const tipCol    = mix(tipCool, tipWarm, smoothstep(0.20, 0.80, clumpFactor));
 
     const bladeCol = mix(
       rootCol,
@@ -476,35 +501,26 @@ export class AlpineGPUGrassField {
           );
 
         if (isEligibleEdge) {
-          const edgeN1 = valueNoise2JS(wx * 0.24, wz * 0.24);
-          const edgeN2 = valueNoise2JS(wx * 0.76 + 19.3, wz * 0.76 - 11.7);
-          const edgeN3 = valueNoise2JS(wx * 1.95 - 7.4, wz * 1.95 + 31.1);
-          const edgeNoise = (edgeN1 * 0.50 + edgeN2 * 0.32 + edgeN3 * 0.18 - 0.5) * 2.75;
-          mask = smoothstepJS(hw + 0.35, hw + 2.25, dist - edgeNoise);
+          const edgeN1 = valueNoise2JS(wx * 0.22, wz * 0.22);
+          const edgeN2 = valueNoise2JS(wx * 0.68 + 19.3, wz * 0.68 - 11.7);
+          const edgeN3 = valueNoise2JS(wx * 1.65 - 7.4, wz * 1.65 + 31.1);
+          const edgeNoise = (edgeN1 * 0.50 + edgeN2 * 0.32 + edgeN3 * 0.18 - 0.5) * 1.65;
+          // Keep trail dirt & inner eroded shoulder completely clean
+          mask = smoothstepJS(hw + 0.95, hw + 2.85, dist - edgeNoise);
 
-          // Macro clumping & natural bare-earth/scree pockets along immediate shoulder
-          const clusterN = valueNoise2JS(wx * 0.22 - 41.2, wz * 0.22 + 13.8) * 0.60
-            + valueNoise2JS(wx * 0.68 + 5.7, wz * 0.68 - 27.4) * 0.40;
-          const shoulderZone = smoothstepJS(hw + 4.1, hw + 0.7, dist);
-          const gapKeep = smoothstepJS(0.28, 0.54, clusterN);
-          mask *= 1.0 - shoulderZone * (1.0 - gapKeep) * 0.90;
-
-          // Sparser pioneer tufts poking into the outer dirt shoulder
-          if (edgeN2 > 0.58 && edgeN3 > 0.48 && dist >= hw + 0.16 && dist <= hw + 1.35) {
-            const tuftMask = smoothstepJS(0.58, 0.90, edgeN2)
-              * smoothstepJS(0.48, 0.82, edgeN3)
-              * smoothstepJS(hw + 0.14, hw + 0.42, dist)
-              * 0.82;
-            if (tuftMask > mask) mask = tuftMask;
-          }
+          // Coherent alpine meadow patches (no isolated single spikes on bare soil)
+          const meadowN = valueNoise2JS(wx * 0.18 - 41.2, wz * 0.18 + 13.8) * 0.65
+            + valueNoise2JS(wx * 0.52 + 5.7, wz * 0.52 - 27.4) * 0.35;
+          mask *= smoothstepJS(0.34, 0.62, meadowN);
         }
 
         const nx = Number.isFinite(surf.nx) ? surf.nx : 0.0;
         const ny = Number.isFinite(surf.ny) ? surf.ny : 1.0;
         const nz = Number.isFinite(surf.nz) ? surf.nz : 0.0;
-        // Organic slope jitter so steep slate-bank cutoffs are ragged rather than ruler-straight
-        const slopeNoise = (valueNoise2JS(wx * 0.48 + 3.1, wz * 0.48 - 9.7) - 0.5) * 0.16;
-        const slopeOk = smoothstepJS(0.32, 0.60, ny + slopeNoise);
+        // v55.1: Synchronized with AlpineTerrainMaterial rock cutoff (ny < 0.84 is exposed granite/cutbank)
+        // Guarantees ZERO grass ever sprouts from rocky cliffs or steep dirt walls.
+        const slopeNoise = (valueNoise2JS(wx * 0.45 + 3.1, wz * 0.45 - 9.7) - 0.5) * 0.07;
+        const slopeOk = smoothstepJS(0.90, 0.96, ny + slopeNoise);
         const sunlit = clamp(nx * sunDir.x + ny * sunDir.y + nz * sunDir.z, 0.0, 1.0);
 
         const idx = rowOff + ix;
