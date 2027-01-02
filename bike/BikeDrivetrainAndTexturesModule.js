@@ -221,7 +221,7 @@ function buildCarbonWeaveCanvases(size = 1024, cells = 64) {
 
       // Directional anisotropic sheen contrast between warp and weft tows
       const dirSheen = isHoriz ? 1.06 : 0.78;
-      const baseTone = 34 + hVal * 52 * dirSheen * filamentMicro;
+      const baseTone = 44 + hVal * 52 * dirSheen * filamentMicro;
       const coolTint = isHoriz ? 4 : 8;
 
       const u = x / size;
@@ -650,7 +650,7 @@ function buildGripRubberCanvases(size = 512) {
       }
 
       // Soft rubber compound dust darkening in recesses (lifted so grips never crush in shadow)
-      const base = 32 + hVal * 34;
+      const base = 44 + hVal * 36;
       const micro = tileableValueNoise(u, v, 64, 701) * 6;
 
       const idx = (y * size + x) * 4;
@@ -768,7 +768,7 @@ function buildRubberArmorCanvases(size = 512) {
       const dust = clamp((1 - rib) * 0.65 * tileableFBM(u, v, 10, 3, 821), 0, 1);
 
       const hVal = clamp(rib * 0.82 + grain * 0.18, 0, 1);
-      const base = 24 + hVal * 16;
+      const base = 38 + hVal * 20;
 
       const idx = (y * size + x) * 4;
       aImg.data[idx] = Math.round(base + (120 - base) * dust * 0.45);
@@ -829,9 +829,9 @@ function buildSaddleLeatherCanvases(size = 512) {
         const kw = Math.sin((u * 80 + v * 80) * Math.PI * 2) * 0.5 + 0.5;
         const kw2 = Math.sin((u * 80 - v * 80) * Math.PI * 2) * 0.5 + 0.5;
         hVal = 0.3 + Math.max(kw, kw2) * 0.65;
-        baseR = 32 + hVal * 26;
-        baseG = 33 + hVal * 24;
-        baseB = 34 + hVal * 20;
+        baseR = 46 + hVal * 28;
+        baseG = 48 + hVal * 26;
+        baseB = 52 + hVal * 24;
         rVal = 0.72 + (1 - hVal) * 0.16;
       } else {
         // Staggered micro-perforated racing leather dots
@@ -843,9 +843,9 @@ function buildSaddleLeatherCanvases(size = 512) {
         const hole = d < 0.21 ? 0.0 : d < 0.27 ? (d - 0.21) / 0.06 : 1.0;
 
         hVal = clamp((0.68 + grain * 0.22) * hole + 0.08 * (1 - hole), 0, 1);
-        baseR = (22 + grain * 14) * (0.45 + 0.55 * hole);
-        baseG = (22 + grain * 13) * (0.45 + 0.55 * hole);
-        baseB = (25 + grain * 14) * (0.45 + 0.55 * hole);
+        baseR = (40 + grain * 16) * (0.62 + 0.38 * hole);
+        baseG = (42 + grain * 15) * (0.62 + 0.38 * hole);
+        baseB = (48 + grain * 16) * (0.62 + 0.38 * hole);
         rVal = 0.56 + grain * 0.16 + (1 - hole) * 0.35;
       }
 
@@ -1030,7 +1030,7 @@ export function createBikePBRTextures(THREE) {
     roughnessMap: canvasToTexture(THREE, grip.rough, { srgb: false, repeatX: 2, repeatY: 1 }),
     roughness: 1.0,
     metalness: 0.02,
-    envMapIntensity: 0.65
+    envMapIntensity: 0.82
   });
 
   // 12. Radial Brushed Brake Rotor Steel (512x512)
@@ -1082,7 +1082,7 @@ export function createBikePBRTextures(THREE) {
     roughnessMap: canvasToTexture(THREE, armor.rough, { srgb: false, repeatX: 2, repeatY: 2 }),
     roughness: 1.0,
     metalness: 0.02,
-    envMapIntensity: 0.65
+    envMapIntensity: 0.82
   });
 
   // 16. Micro-Perforated Kevlar/Leather Race Saddle (512x512)
@@ -1094,7 +1094,7 @@ export function createBikePBRTextures(THREE) {
     roughnessMap: canvasToTexture(THREE, saddle.rough, { srgb: false, repeatX: 1, repeatY: 1 }),
     roughness: 1.0,
     metalness: 0.04,
-    envMapIntensity: 0.65
+    envMapIntensity: 0.84
   });
 
   return {

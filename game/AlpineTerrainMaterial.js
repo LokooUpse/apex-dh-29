@@ -1,3 +1,4 @@
+import { getTSLModules, createTSLNoiseHelpers } from './TSLMaterialUtils.js';
 /**
  * AlpineTerrainMaterial.js (v11)
  *
@@ -434,7 +435,7 @@ function buildDirtSet(THREE, size, anisotropy) {
   }
 
   const dirtTex = createTextureFromRGBA(THREE, rgba, size, true, anisotropy);
-  const dirtNormRGBA = buildSobelNormalData(height, size, 1.70);
+  const dirtNormRGBA = buildSobelNormalData(height, size, 2.85);
   const dirtNorm = createTextureFromRGBA(THREE, dirtNormRGBA, size, false, anisotropy);
 
   return { dirtTex, dirtNorm };
@@ -717,14 +718,14 @@ function buildRockSet(THREE, size, anisotropy) {
         1
       );
 
-      // Grey-brown alpine granite palette with warm iron-oxide streaks
+      // Grey-brown alpine granite palette with crisp strata & warm iron-oxide streaks
       const warmTint = periodicFbm(u, v, 3, 3, 443);
-      let r = 112 + strata * 26 + (speckle - 0.5) * 34 + (warmTint - 0.45) * 24;
-      let g = 110 + strata * 23 + (speckle - 0.5) * 32 + (warmTint - 0.45) * 14;
-      let b = 104 + strata * 19 + (speckle - 0.5) * 30 - (warmTint - 0.45) * 8;
+      let r = 116 + (strata - 0.5) * 44 + (speckle - 0.5) * 42 + (warmTint - 0.45) * 24;
+      let g = 114 + (strata - 0.5) * 40 + (speckle - 0.5) * 40 + (warmTint - 0.45) * 14;
+      let b = 110 + (strata - 0.5) * 36 + (speckle - 0.5) * 38 - (warmTint - 0.45) * 8;
 
-      // Dark crevice AO
-      const ao = 1.0 - crackMask * 0.62;
+      // Deep crevice AO
+      const ao = 1.0 - crackMask * 0.76;
       r *= ao;
       g *= ao;
       b *= ao;
@@ -747,7 +748,7 @@ function buildRockSet(THREE, size, anisotropy) {
   }
 
   const rockTex = createTextureFromRGBA(THREE, rgba, size, true, anisotropy);
-  const rockNormRGBA = buildSobelNormalData(height, size, 2.15);
+  const rockNormRGBA = buildSobelNormalData(height, size, 3.25);
   const rockNorm = createTextureFromRGBA(THREE, rockNormRGBA, size, false, anisotropy);
 
   return { rockTex, rockNorm };
@@ -790,8 +791,8 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
   const anisotropy = options.anisotropy !== undefined ? options.anisotropy : 8;
   const nearScale = options.nearScale !== undefined ? options.nearScale : 0.38;
   const macroScale = options.macroScale !== undefined ? options.macroScale : 0.065;
-  const normalStrength = options.normalStrength !== undefined ? options.normalStrength : 1.05;
-  const detailStrength = options.detailStrength !== undefined ? options.detailStrength : 0.18;
+  const normalStrength = options.normalStrength !== undefined ? options.normalStrength : 1.48;
+  const detailStrength = options.detailStrength !== undefined ? options.detailStrength : 0.24;
 
   const { dirtTex, dirtNorm } = buildDirtSet(THREE, size, anisotropy);
   const { grassTex, grassNorm } = buildGrassSet(THREE, size, anisotropy);
@@ -810,36 +811,421 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     detailNoiseTex,
   };
 
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.93,
-    metalness: 0.0,
-    envMapIntensity: 0.28,
-    ...(options.materialProps || {}),
-  });
+  const tslMods = getTSLModules();
+  const useNodeTerrain = Boolean(tslMods?.webgpuMod?.MeshStandardNodeMaterial && tslMods?.tslMod);
 
-  // Clean program cache key for v37 shader (Ultra tier POM + wet glint gated behind uUltraMode)
-  material.customProgramCacheKey = () => 'alpine-terrain-v37';
+  let material;
+  let shaderUniforms;
+  let livingUniforms;
 
-  const shaderUniforms = {
-    uDirtTex: { value: dirtTex },
-    uDirtNorm: { value: dirtNorm },
-    uGrassTex: { value: grassTex },
-    uGrassNorm: { value: grassNorm },
-    uRockTex: { value: rockTex },
-    uRockNorm: { value: rockNorm },
-    uDetailNoiseTex: { value: detailNoiseTex },
-    uNearScale: { value: nearScale },
-    uMacroScale: { value: macroScale },
-    uNormalStrength: { value: normalStrength },
-    uDetailStrength: { value: detailStrength },
-    uAlpineSunDir: { value: new THREE.Vector3(0.58, 0.28, 0.76).normalize() },
-    uUltraMode: { value: 0.0 },
-  };
+  if (useNodeTerrain) {
+    const { MeshStandardNodeMaterial } = tslMods.webgpuMod;
+    const { tslMod } = tslMods;
+    const {
+      uniform, texture, positionWorld, normalWorldGeometry, cameraPosition,
+      vertexColor, uv, normalMap, Fn, Loop, If, Break,
+      vec2, vec3, float, int,
+      mix, clamp, smoothstep, pow, abs, max, min, dot, normalize, length,
+      sin, cos, dFdx, dFdy, select
+    } = tslMod;
+    const { vnoise, fbm3 } = createTSLNoiseHelpers(tslMod);
+
+    const uNearScale = uniform(nearScale);
+    const uMacroScale = uniform(macroScale);
+    const uNormalStrength = uniform(normalStrength);
+    const uDetailStrength = uniform(detailStrength);
+    const uAlpineSunDir = uniform(new THREE.Vector3(0.58, 0.28, 0.76).normalize());
+    const uUltraMode = uniform(0.0);
+    const uPomSteps = uniform(4, 'int'); // 4 on Medium/High, 6 on Ultra (updated in setUltraMode)
+    const uPomDepthScale = uniform(0.068);
+
+    const uCloudTime = uniform(0.0);
+    const uCloudShadowStrength = uniform(0.28);
+    const uCloudWindDir = uniform(new THREE.Vector2(0.0095, 0.0058));
+    const uPuddleStrength = uniform(0.85);
+    const uTriSlateStrength = uniform(0.95);
+
+    shaderUniforms = {
+      uDirtTex: { value: dirtTex },
+      uDirtNorm: { value: dirtNorm },
+      uGrassTex: { value: grassTex },
+      uGrassNorm: { value: grassNorm },
+      uRockTex: { value: rockTex },
+      uRockNorm: { value: rockNorm },
+      uDetailNoiseTex: { value: detailNoiseTex },
+      uNearScale,
+      uMacroScale,
+      uNormalStrength,
+      uDetailStrength,
+      uAlpineSunDir,
+      uUltraMode,
+      uPomSteps,
+      uPomDepthScale,
+      uTriSlateStrength,
+    };
+
+    livingUniforms = {
+      uCloudTime,
+      uCloudShadowStrength,
+      uCloudWindDir,
+      uPuddleStrength,
+    };
+
+    // Unperturbed geometric world pos/normal (avoids normalNode circular dependency)
+    const wp = positionWorld;
+    const wn = normalWorldGeometry;
+    const absWn = abs(wn);
+
+    // Base world-space dual-scale UVs & anti-tiling macro detail noise
+    const baseNearUv = wp.xz.mul(uNearScale);
+    const macroUv = wp.xz.mul(uMacroScale);
+    const rockScale = uNearScale.mul(0.72);
+
+    const detailSample = texture(detailNoiseTex, wp.xz.mul(0.018));
+    const macroWave = detailSample.r;
+    const blendJitter = detailSample.g.sub(0.5).mul(0.18);
+    const microBreakup = detailSample.b.sub(0.5).mul(uDetailStrength);
+
+    // Vertex color biome masks & slope rock mask (aligned with DownhillTerrainTrack cutbanks)
+    const vCol = vertexColor().rgb;
+    const grassBias = smoothstep(0.02, 0.16, vCol.g.sub(vCol.r).add(blendJitter.mul(0.45)));
+    const slopeFlat = clamp(absWn.y, 0.0, 1.0);
+    const vRockHint = smoothstep(0.08, 0.015, abs(vCol.r.sub(vCol.b))).mul(float(1.0).sub(grassBias));
+    const slopeRock = smoothstep(0.93, 0.70, slopeFlat.add(blendJitter.mul(0.16)));
+    const rockMask = clamp(max(slopeRock, vRockHint.mul(0.85)), 0.0, 1.0);
+    const triSlateSlope = smoothstep(0.92, 0.68, slopeFlat);
+    const slateBlend = clamp(triSlateSlope.mul(uTriSlateStrength), 0.0, 1.0);
+    const effectiveRockMask = clamp(max(rockMask, slateBlend), 0.0, 1.0);
+    const dirtMask = float(1.0).sub(grassBias).mul(float(1.0).sub(rockMask));
+
+    // Precompute screen-space UV derivatives in UNIFORM control flow for WGSL-safe POM sampling
+    const nearUvDx = dFdx(baseNearUv);
+    const nearUvDy = dFdy(baseNearUv);
+
+    // TSL Parallax Occlusion Mapping (POM): ray-marched height displacement
+    // Distance-gated with smoothstep(28.0, 14.0, camDist) -> 0 fragment loop cost beyond 28m.
+    const camVec = cameraPosition.sub(wp);
+    const camDist = length(camVec);
+    const pomFade = smoothstep(28.0, 14.0, camDist);
+    const viewDirW = normalize(camVec);
+
+    const _pomEnabled = typeof location === 'undefined' || !String(location.search || '').includes('pom=0');
+    const pomUvOffset = vec2(0.0, 0.0).toVar();
+    if (_pomEnabled) {
+      // Contrast-boosted single-fetch WGSL-safe POM height (precomputed derivatives)
+      const samplePomHeight = Fn(([sampleUv]) => {
+        const dCol = texture(dirtTex, sampleUv).grad(nearUvDx, nearUvDy).rgb;
+        const rawLuma = dot(dCol, vec3(0.299, 0.587, 0.114));
+        return clamp(rawLuma.mul(1.55).sub(0.22), 0.0, 1.0);
+      });
+
+      const pomActiveWeight = dirtMask.mul(pomFade).mul(float(1.0).sub(slateBlend));
+      If(pomActiveWeight.greaterThan(0.03), () => {
+        const stepCountF = float(uPomSteps);
+        const layerStep = float(1.0).div(stepCountF);
+        const viewZ = max(abs(dot(viewDirW, wn)), 0.38);
+        const maxOffset = clamp(
+          viewDirW.xz.div(viewZ).mul(uPomDepthScale).mul(pomFade),
+          vec2(-0.075, -0.075),
+          vec2(0.075, 0.075)
+        );
+        const deltaUv = maxOffset.div(stepCountF);
+
+        const curUv = baseNearUv.toVar();
+        const curLayerDepth = float(0.0).toVar();
+        const curMapDepth = float(1.0).sub(samplePomHeight(curUv)).toVar();
+        const prevUv = curUv.toVar();
+        const prevMapDepth = curMapDepth.toVar();
+
+        Loop({ start: int(0), end: int(6), type: 'int', condition: '<' }, ({ i }) => {
+          If(i.greaterThanEqual(uPomSteps), () => {
+            Break();
+          });
+          If(curLayerDepth.greaterThanEqual(curMapDepth), () => {
+            Break();
+          });
+          prevUv.assign(curUv);
+          prevMapDepth.assign(curMapDepth);
+          curUv.subAssign(deltaUv);
+          curLayerDepth.addAssign(layerStep);
+          curMapDepth.assign(float(1.0).sub(samplePomHeight(curUv)));
+        });
+
+        const afterDepth = curMapDepth.sub(curLayerDepth);
+        const beforeDepth = prevMapDepth.sub(curLayerDepth.sub(layerStep));
+        const denom = afterDepth.sub(beforeDepth);
+        const interpW = select(
+          abs(denom).greaterThan(0.0001),
+          clamp(afterDepth.div(denom), 0.0, 1.0),
+          float(0.0)
+        );
+        const finalPomUv = mix(curUv, prevUv, interpW);
+        pomUvOffset.assign(finalPomUv.sub(baseNearUv).mul(pomActiveWeight));
+      });
+    }
+
+    const nearUv = baseNearUv.add(pomUvOffset);
+
+    // True 3-Axis Triplanar Rock Projection (YZ, XZ, XY) — sharp blend, zero vertical shear
+    const triPow = pow(max(absWn, vec3(0.0001)), vec3(2.5));
+    const triSum = max(triPow.x.add(triPow.y).add(triPow.z), 0.0001);
+    const triW = triPow.div(triSum);
+
+    const rockUvX = wp.zy.mul(rockScale);
+    const rockUvY = wp.xz.mul(rockScale).add(pomUvOffset.mul(0.35));
+    const rockUvZ = wp.xy.mul(rockScale);
+
+    const rockRaw = texture(rockTex, rockUvX).rgb.mul(triW.x)
+      .add(texture(rockTex, rockUvY).rgb.mul(triW.y))
+      .add(texture(rockTex, rockUvZ).rgb.mul(triW.z));
+    const rockLuma = dot(rockRaw, vec3(0.299, 0.587, 0.114));
+    const rockCrevice = smoothstep(0.42, 0.16, rockLuma);
+    const rockColBase = rockRaw.mul(mix(vec3(1.05, 1.04, 1.02), vec3(0.56, 0.58, 0.62), rockCrevice));
+
+    // Stage 2A: Stratified Alpine Slate/Granite YZ + XY Triplanar Layer (pow 4.0, WGSL-safe, 3 vnoise)
+    const sidePow = pow(max(absWn.xz, vec2(0.0001)), vec2(4.0));
+    const sideSum = max(sidePow.x.add(sidePow.y), 0.0001);
+    const sideW = sidePow.div(sideSum);
+
+    const sNoiseYZ = vnoise(wp.zy.mul(vec2(0.55, 1.45)).add(vec2(3.1, 7.4)));
+    const sNoiseXY = vnoise(wp.xy.mul(vec2(0.55, 1.45)).add(vec2(-5.3, 2.9)));
+    const strataWarp = sNoiseYZ.mul(sideW.x).add(sNoiseXY.mul(sideW.y));
+
+    const tiltYZ = wp.y.mul(1.85).add(wp.z.mul(0.38));
+    const tiltXY = wp.y.mul(1.85).add(wp.x.mul(0.34));
+    const tiltedPhase = tiltYZ.mul(sideW.x).add(tiltXY.mul(sideW.y));
+
+    const strataAngle = tiltedPhase.mul(6.28318).add(strataWarp.mul(5.2));
+    const strataPrimary = sin(strataAngle).mul(0.5).add(0.5);
+    const strataFine = sin(tiltedPhase.mul(15.7).sub(strataWarp.mul(3.4))).mul(0.5).add(0.5);
+    const strataLayer = strataPrimary.mul(0.66).add(strataFine.mul(0.34));
+
+    const beddingCrack = smoothstep(0.24, 0.04, strataPrimary).mul(0.75);
+    const crossCrack = smoothstep(0.18, 0.03, abs(strataWarp.sub(0.5))).mul(0.55);
+    const slateCrevice = clamp(max(beddingCrack, crossCrack), 0.0, 1.0);
+
+    const gritCoord = wp.zy.mul(sideW.x).add(wp.xy.mul(sideW.y));
+    const slateGrit = vnoise(gritCoord.mul(9.5).add(vec2(11.3, -4.7)));
+    const ledgeMask = smoothstep(0.42, 0.78, slopeFlat).mul(smoothstep(0.38, 0.72, strataLayer));
+
+    const slateTone = mix(vec3(0.26, 0.28, 0.31), vec3(0.52, 0.50, 0.47), strataLayer);
+    const slateGrained = slateTone.mul(mix(float(0.84), float(1.16), slateGrit));
+    const slateCracked = mix(slateGrained, vec3(0.09, 0.10, 0.12), slateCrevice.mul(0.78));
+    const slateLedged = mix(slateCracked, vec3(0.34, 0.39, 0.25), ledgeMask.mul(0.36));
+
+    const rockCol = mix(
+      rockColBase,
+      mix(rockColBase, slateLedged, float(0.68)).mul(mix(float(1.0), float(0.52), slateCrevice.mul(0.65))),
+      slateBlend
+    );
+
+    const rockNRaw = texture(rockNorm, rockUvX).rgb.mul(triW.x)
+      .add(texture(rockNorm, rockUvY).rgb.mul(triW.y))
+      .add(texture(rockNorm, rockUvZ).rgb.mul(triW.z));
+    const strataDeriv = cos(strataAngle).mul(0.16).mul(slateBlend);
+    const slateNormG = clamp(rockNRaw.g.add(strataDeriv).add(slateGrit.sub(0.5).mul(0.12).mul(slateBlend)), 0.0, 1.0);
+    const rockN = vec3(rockNRaw.r, slateNormG, rockNRaw.b);
+
+    // Dual-scale dirt & grass albedo + dusty ochre vs cool mineral grit breakup
+    const dirtNear = texture(dirtTex, nearUv).rgb;
+    const dirtMacro = texture(dirtTex, macroUv.add(vec2(0.37, 0.71))).rgb;
+    const dirtBase = mix(dirtNear, dirtMacro, float(0.26).add(macroWave.mul(0.18)));
+    const gritTint = mix(vec3(0.92, 0.90, 0.88), vec3(1.12, 1.03, 0.90), smoothstep(0.28, 0.78, detailSample.b));
+    const dirtCol = dirtBase.mul(gritTint);
+
+    const grassNear = texture(grassTex, nearUv.mul(1.12)).rgb;
+    const grassMacro = texture(grassTex, macroUv.mul(1.25).add(vec2(0.19, 0.63))).rgb;
+    const grassCol = mix(grassNear, grassMacro, float(0.36).add(macroWave.mul(0.16)));
+
+    // Vertex-color biome blend (attenuate brown tint on rock so granite stays crisp alpine grey)
+    let surfaceCol = mix(dirtCol, grassCol, grassBias);
+    surfaceCol = mix(surfaceCol, rockCol, effectiveRockMask);
+    const vColWeight = mix(float(0.58), float(0.16), effectiveRockMask);
+    surfaceCol = surfaceCol.mul(mix(vec3(1.0, 1.0, 1.0), vCol.mul(1.85), vColWeight));
+    surfaceCol = surfaceCol.mul(float(1.0).add(microBreakup).add(macroWave.sub(0.5).mul(0.18)));
+
+    // Drifting alpine cloud shadows
+    const cloudUv = wp.xz.mul(0.011).add(uCloudWindDir.mul(uCloudTime.mul(1.35)));
+    const cloudN = fbm3(cloudUv);
+    const cloudShadow = smoothstep(0.44, 0.76, cloudN).mul(uCloudShadowStrength);
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(0.58, 0.66, 0.80)), cloudShadow);
+
+    // Stage 3A: Trail-Corridor Racing-Line Rut & Shoulder Masks (uv.x=0.5 centerline + linear vCol luma)
+    const trackUv = uv();
+    const latUv = abs(trackUv.x.sub(0.5));
+    const vColLuma = dot(vCol, vec3(0.299, 0.587, 0.114));
+    // DownhillTerrainTrack linear luma: colPackedDirt=0.0685, colBermLip=0.1284, colDustyShoulder=0.1677
+    const vColRutHint = smoothstep(0.155, 0.072, vColLuma);
+    const rutMeander = vnoise(vec2(wp.z.mul(0.085), float(3.7))).sub(0.5).mul(0.0045);
+    const rutLat = abs(trackUv.x.sub(0.5).add(rutMeander));
+    const rutCore = dirtMask
+      .mul(float(1.0).sub(slateBlend))
+      .mul(vColRutHint)
+      .mul(smoothstep(0.022, 0.0055, rutLat));
+    const rutShoulder = dirtMask
+      .mul(float(1.0).sub(slateBlend))
+      .mul(smoothstep(0.011, 0.026, latUv))
+      .mul(smoothstep(0.044, 0.026, latUv));
+
+    // Stage 3A (v53.1): Close-Range Fine Gravel/Loam Micro-Grain (0-22m full, fades by 30m, 0 tex fetches)
+    const microDetailFade = smoothstep(30.0, 22.0, camDist);
+    // Widen fine micro-detail onto moderate dirt embankments below triSlateSlope
+    const embankmentMask = smoothstep(0.95, 0.80, slopeFlat);
+    const embankmentFade = embankmentMask.mul(smoothstep(42.0, 24.0, camDist));
+    const microDirtActive = clamp(
+      dirtMask.mul(float(1.0).sub(slateBlend)).add(embankmentMask.mul(float(1.0).sub(grassBias)).mul(0.55)),
+      0.0,
+      1.0
+    ).mul(microDetailFade);
+    const pebbleUv = wp.xz.mul(34.0).add(vec2(2.3, -8.1));
+    const pebbleA = vnoise(pebbleUv);
+    const pebbleAx = vnoise(pebbleUv.add(vec2(0.45, 0.0)));
+    const pebbleAz = vnoise(pebbleUv.add(vec2(0.0, 0.45)));
+    const pebbleB = vnoise(wp.xz.mul(64.0).add(vec2(-11.4, 5.7)));
+    const mineralFlecks = vnoise(wp.xz.mul(78.0).add(vec2(7.9, 13.2)));
+    const gritHeight = pebbleA.mul(0.55).add(pebbleB.mul(0.45));
+    const pebbleCrevice = smoothstep(0.32, 0.14, gritHeight).mul(microDirtActive);
+    const quartzFleck = smoothstep(0.86, 0.97, mineralFlecks).mul(microDirtActive);
+
+    // Subtle transverse washboard / braking-bump ripples inside the rutted dirt corridor
+    const washWarp = vnoise(vec2(trackUv.x.mul(14.0), wp.z.mul(0.22))).mul(2.4);
+    const washPhase = wp.z.mul(12.2).add(washWarp);
+    const washSlope = cos(washPhase).mul(rutCore).mul(microDetailFade).mul(0.025);
+
+    // Side-projected scree/soil micro-detail for moderate embankments (reuses slate gritCoord)
+    const bankGrainA = vnoise(gritCoord.mul(18.0).add(vec2(4.1, -9.3)));
+    const bankGrainB = vnoise(gritCoord.mul(36.0).add(vec2(-7.2, 5.8)));
+    const bankGrainH = bankGrainA.mul(0.58).add(bankGrainB.mul(0.42));
+    const bankGrainAx = vnoise(gritCoord.mul(18.0).add(vec2(4.55, -9.3)));
+    const bankGrainAz = vnoise(gritCoord.mul(18.0).add(vec2(4.1, -8.85)));
+    const bankMicroActive = embankmentFade.mul(float(1.0).sub(grassBias).mul(0.85).add(0.15));
+
+    // High-contrast roughness: matte dusty shoulders vs smoother compacted dark-loam racing-line rut
+    const dirtLum = dot(dirtNear, vec3(0.299, 0.587, 0.114));
+    const ultraBoost = mix(float(1.0), float(1.32), uUltraMode);
+    const rutCompaction = clamp(
+      dirtMask.mul(smoothstep(0.46, 0.22, dirtLum)).mul(smoothstep(0.72, 0.94, slopeFlat)).add(rutCore.mul(0.52)),
+      0.0,
+      1.0
+    );
+    const dampPocket = smoothstep(0.52, 0.86, macroWave).mul(ultraBoost);
+    const dampLoamWet = clamp(rutCompaction.mul(float(0.06).add(dampPocket.mul(0.07))), 0.0, 0.14);
+    const wetRockGlint = clamp(rockMask.mul(smoothstep(0.52, 0.22, rockLuma)).mul(dampPocket).mul(0.06), 0.0, 0.08);
+
+    // Accentuate racing-line dark-loam AO vs lighter loose dusty shoulders
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(0.76, 0.71, 0.66)), rutCore.mul(0.58));
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(1.12, 1.07, 0.98)), rutShoulder.mul(0.32));
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(0.78, 0.74, 0.70)), max(dampLoamWet, wetRockGlint).mul(0.85));
+    // Apply fine close-range gravel crevices & subtle dusty quartz/mineral flecks
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(0.80, 0.78, 0.74)), pebbleCrevice.mul(0.18));
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(1.16, 1.12, 1.05)), quartzFleck.mul(0.22));
+    // Apply crisp side-projected scree/soil micro-grain on moderate embankments
+    surfaceCol = surfaceCol.mul(mix(float(1.0), mix(float(0.86), float(1.12), bankGrainH), bankMicroActive));
+
+    const dirtBaseRough = mix(0.96, 0.84, rutCompaction).add(rutShoulder.mul(0.02));
+    const slateRough = mix(float(0.80), float(0.94), clamp(slateCrevice.mul(0.65).add(ledgeMask.mul(0.45)), 0.0, 1.0));
+    const baseRough = mix(mix(dirtBaseRough, 0.95, grassBias), mix(float(0.84), slateRough, slateBlend), effectiveRockMask);
+    let finalRough = clamp(
+      baseRough.sub(dampLoamWet).sub(wetRockGlint).add(microBreakup.mul(0.16)).sub(quartzFleck.mul(0.03)),
+      0.78,
+      0.97
+    );
+    // Keep moderate dirt/scree embankments strictly matte (no plastic slope sheen)
+    finalRough = mix(finalRough, max(finalRough, float(0.88)), bankMicroActive);
+
+    // Stage 3A (v53.2) Matte Damp-Loam Variation (zero standing mirror-gloss puddles on sloped trails)
+    const dampNoise = fbm3(wp.xz.mul(0.28).add(vec2(13.7, -7.4))).mul(0.62)
+      .add(vnoise(wp.xz.mul(1.05).add(vec2(-4.1, 9.8))).mul(0.38));
+    const dampRutGate = dirtMask
+      .mul(smoothstep(0.86, 0.95, slopeFlat))
+      .mul(float(1.0).sub(triSlateSlope))
+      .mul(rutCore.mul(0.65).add(0.35));
+    // Wide, soft organic darkening inside compacted ruts; strictly warm loam, never cool-grey water
+    const dampLoamPatch = clamp(
+      dampRutGate.mul(smoothstep(0.46, 0.84, dampNoise)).mul(uPuddleStrength),
+      0.0,
+      1.0
+    );
+
+    surfaceCol = mix(surfaceCol, surfaceCol.mul(vec3(0.68, 0.62, 0.56)), dampLoamPatch.mul(0.48));
+    // Keep strictly matte (finalRough >= 0.72) so grazing skybox Fresnel never creates grey cutouts in shadow
+    const dampTargetRough = mix(float(0.86), float(0.76), dampLoamPatch);
+    finalRough = clamp(mix(finalRough, min(finalRough, dampTargetRough), dampLoamPatch.mul(0.70)), 0.72, 0.97);
+
+    const dirtNRaw = texture(dirtNorm, nearUv).rgb;
+    // Tamed fine gravel micro-normal + gentle braking-bump ripples
+    const pebbleNormX = pebbleA.sub(pebbleAx).mul(0.16).mul(microDirtActive);
+    const pebbleNormZ = pebbleA.sub(pebbleAz).mul(0.16).mul(microDirtActive).add(washSlope);
+    const dirtN = clamp(
+      vec3(dirtNRaw.r.add(pebbleNormX), dirtNRaw.g.add(pebbleNormZ), dirtNRaw.b),
+      0.0,
+      1.0
+    );
+    const grassN = texture(grassNorm, nearUv.mul(1.12)).rgb;
+    let blendedNormRGB = mix(mix(dirtN, grassN, grassBias), rockN, effectiveRockMask);
+    // Side-projected micro-normal relief on moderate embankments (zero extra texture fetches)
+    const bankNormX = bankGrainA.sub(bankGrainAx).mul(0.24).mul(bankMicroActive);
+    const bankNormY = bankGrainA.sub(bankGrainAz).mul(0.24).mul(bankMicroActive);
+    blendedNormRGB = clamp(
+      vec3(blendedNormRGB.r.add(bankNormX), blendedNormRGB.g.add(bankNormY), blendedNormRGB.b),
+      0.0,
+      1.0
+    );
+    // v53.2: Preserve full dirt/gravel micro-normal (no flat puddle normal override)
+    const normScale = uNormalStrength.mul(mix(float(1.0), float(1.26), effectiveRockMask));
+
+    // Unshadowed emissive puddle glare removed so CSM shadows never glow;
+    // localized pools rely strictly on PBR low roughness + low envMapIntensity.
+    material = new MeshStandardNodeMaterial({
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
+      ...(options.materialProps || {}),
+    });
+    material.colorNode = surfaceCol;
+    material.roughnessNode = finalRough;
+    material.emissiveNode = vec3(0.0, 0.0, 0.0);
+    if (typeof normalMap === 'function') {
+      material.normalNode = normalMap(blendedNormRGB, vec2(normScale, normScale));
+    }
+  } else {
+    material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
+      ...(options.materialProps || {}),
+    });
+
+    // Clean program cache key for v37 shader (Ultra tier POM + wet glint gated behind uUltraMode)
+    material.customProgramCacheKey = () => 'alpine-terrain-v37';
+
+    shaderUniforms = {
+      uDirtTex: { value: dirtTex },
+      uDirtNorm: { value: dirtNorm },
+      uGrassTex: { value: grassTex },
+      uGrassNorm: { value: grassNorm },
+      uRockTex: { value: rockTex },
+      uRockNorm: { value: rockNorm },
+      uDetailNoiseTex: { value: detailNoiseTex },
+      uNearScale: { value: nearScale },
+      uMacroScale: { value: macroScale },
+      uNormalStrength: { value: normalStrength },
+      uDetailStrength: { value: detailStrength },
+      uAlpineSunDir: { value: new THREE.Vector3(0.58, 0.28, 0.76).normalize() },
+      uUltraMode: { value: 0.0 },
+    };
+  }
 
   const setUltraMode = (enabled, maxAniso = 16) => {
     const on = Boolean(enabled);
     shaderUniforms.uUltraMode.value = on ? 1.0 : 0.0;
+    if (shaderUniforms.uPomSteps) {
+      shaderUniforms.uPomSteps.value = on ? 6 : 4;
+    }
+    if (shaderUniforms.uPomDepthScale) {
+      shaderUniforms.uPomDepthScale.value = on ? 0.082 : 0.068;
+    }
     const cap = Number.isFinite(Number(maxAniso)) && Number(maxAniso) > 0 ? Number(maxAniso) : 16;
     const targetAniso = on ? Math.min(cap, 16) : Math.min(cap, 8);
     const heroTextures = [dirtTex, dirtNorm, grassTex, grassNorm, rockTex, rockNorm];
@@ -852,11 +1238,34 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
   };
   material.setUltraMode = setUltraMode;
 
-  const livingUniforms = {
-    uCloudTime: { value: 0.0 },
-    uCloudShadowStrength: { value: 0.28 },
-    uCloudWindDir: { value: new THREE.Vector2(0.0095, 0.0058) },
+  const setQuality = (quality = 'high') => {
+    const q = String(quality || 'high').toLowerCase();
+    const puddleVal =
+      q === 'low' ? 0.0 :
+      q === 'medium' ? 0.48 :
+      q === 'ultra' ? 1.0 :
+      0.85;
+    const slateVal =
+      q === 'low' ? 0.65 :
+      q === 'medium' ? 0.85 :
+      q === 'ultra' ? 1.0 :
+      0.95;
+    if (livingUniforms?.uPuddleStrength) {
+      livingUniforms.uPuddleStrength.value = puddleVal;
+    }
+    if (shaderUniforms?.uTriSlateStrength) {
+      shaderUniforms.uTriSlateStrength.value = slateVal;
+    }
   };
+  material.setQuality = setQuality;
+
+  if (!livingUniforms) {
+    livingUniforms = {
+      uCloudTime: { value: 0.0 },
+      uCloudShadowStrength: { value: 0.28 },
+      uCloudWindDir: { value: new THREE.Vector2(0.0095, 0.0058) },
+    };
+  }
   material.userData.livingUniforms = livingUniforms;
 
   material.userData.setSunDirection = (dir) => {
@@ -895,7 +1304,7 @@ export function createAlpineTerrainMaterial(THREE, options = {}) {
     cloudShadowStrength: livingUniforms.uCloudShadowStrength.value,
   });
 
-  material.onBeforeCompile = (shader) => {
+  if (!useNodeTerrain) material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shaderUniforms, livingUniforms);
 
     // ---- Vertex Shader: pass world position & world normal ----
@@ -1479,14 +1888,14 @@ dirtRough = mix( dirtRough, min( dirtRough, wetTargetRough ), alpineWetMask * 0.
 float rockRough = clamp( 0.86 + ( alpineMacro.b - 0.5 ) * 0.08 + ( 0.5 - alpineMicroLum ) * 0.06, 0.80, 0.92 );
 float grassTipMask = smoothstep( 0.34, 0.78, hGrass );
 float grassRough = clamp( mix( 0.98, 0.92, grassTipMask * 0.78 ) + forestFactor * 0.02, 0.92, 0.98 );
-// Ultra-tier wet mud & puddle roughness boost (strictly gated behind uUltraMode & genuine deep damp pockets)
-float dirtMinFloor = mix( mix( 0.88, 0.78, dampRutMask ), 0.60, alpineWetMask );
+// v53.2: Keep damp trail pockets strictly matte (floor >= 0.72) to eliminate grazing skybox glare
+float dirtMinFloor = mix( mix( 0.88, 0.78, dampRutMask ), 0.72, alpineWetMask );
 float ultraWetBlend = 0.0;
 if ( uUltraMode > 0.5 && alpineWetMask > 0.48 ) {
   ultraWetBlend = smoothstep( 0.48, 0.84, alpineWetMask ) * ultraPuddleNoise;
-  float ultraPuddleRough = mix( 0.42, 0.54, clamp( alpineMacro.b * 0.50 + ( 0.5 - hDirt ) * 0.60, 0.0, 1.0 ) );
-  dirtRough = mix( dirtRough, min( dirtRough, ultraPuddleRough ), ultraWetBlend * 0.60 );
-  dirtMinFloor = mix( dirtMinFloor, 0.42, ultraWetBlend );
+  float ultraPuddleRough = mix( 0.72, 0.80, clamp( alpineMacro.b * 0.50 + ( 0.5 - hDirt ) * 0.60, 0.0, 1.0 ) );
+  dirtRough = mix( dirtRough, min( dirtRough, ultraPuddleRough ), ultraWetBlend * 0.50 );
+  dirtMinFloor = mix( dirtMinFloor, 0.72, ultraWetBlend );
 }
 float alpineRoughBase = wDirt * dirtRough + wGrass * grassRough + wRock * rockRough;
 float alpineRoughVar = ( alpineMacro.b - 0.5 ) * 0.04 + ( 0.5 - alpineMicroLum ) * 0.05 - alpineMicroH * 0.03 * wDirt;
@@ -1615,15 +2024,15 @@ if ( uUltraMode > 0.5 && ultraWetBlend > 0.001 ) {
     dot( viewMatrix[2].xyz, ultraViewVS )
   ) );
   vec3 ultraWetN = normalize( mix( alpineWN, normalize( alpineWorldNBlend ), 0.65 ) );
+  // v53.2: Zero grazing sky Fresnel addition; WGSL-safe pow bases
   float ultraNDotV = max( dot( ultraWetN, ultraViewW ), 0.0 );
-  float ultraFresnel = pow( 1.0 - ultraNDotV, 5.0 );
+  float ultraFresnel = pow( max( 1.0 - ultraNDotV, 0.0001 ), 5.0 );
   vec3 ultraHalf = normalize( alpineSunDir + ultraViewW );
   float ultraNDotH = max( dot( ultraWetN, ultraHalf ), 0.0 );
   float ultraDirectLit = smoothstep( 0.04, 0.28, dot( reflectedLight.directDiffuse, vec3( 0.3333 ) ) );
-  float ultraSunGlint = pow( ultraNDotH, 96.0 ) * smoothstep( -0.05, 0.25, alpineSunFacing ) * ultraDirectLit;
+  float ultraSunGlint = pow( max( ultraNDotH, 0.0001 ), 96.0 ) * smoothstep( -0.05, 0.25, alpineSunFacing ) * ultraDirectLit;
   float ultraWetStrength = ultraWetBlend * alpineSkyExpose;
-  vec3 ultraWarmSkyTint = mix( vec3( 0.56, 0.68, 0.84 ), vec3( 1.0, 0.87, 0.72 ), clamp( alpineSunFacing * 0.5 + 0.5, 0.0, 1.0 ) );
-  outgoingLight += ( ultraWarmSkyTint * ultraFresnel * 0.13 + vec3( 1.0, 0.87, 0.72 ) * ultraSunGlint * 0.18 ) * ultraWetStrength;
+  outgoingLight += ( vec3( 1.0, 0.87, 0.72 ) * ultraSunGlint * 0.06 ) * ultraWetStrength;
 }
 #include <opaque_fragment>`
       );
@@ -1640,5 +2049,5 @@ if ( uUltraMode > 0.5 && ultraWetBlend > 0.001 ) {
     }
   }
 
-  return { material, textures, dispose, setUltraMode };
+  return { material, textures, dispose, setUltraMode, setQuality };
 }

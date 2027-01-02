@@ -1145,28 +1145,29 @@ export function buildRiderHelmet(THREE, opts = {}) {
   });
 
   const anodizedDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1c22,
+    color: 0x2a303b,
     metalness: 0.82,
     roughness: 0.30,
+    envMapIntensity: 1.20,
   });
 
   const rubberTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x121317,
+    color: 0x252a34,
     metalness: 0.04,
-    roughness: 0.88,
+    roughness: 0.82,
   });
 
   const epsFoamMat = new THREE.MeshStandardMaterial({
-    color: 0x16181c,
+    color: 0x232831,
     metalness: 0.0,
-    roughness: 0.96,
+    roughness: 0.94,
     side: THREE.DoubleSide,
   });
 
   const cheekPadMat = new THREE.MeshStandardMaterial({
-    color: 0x1f2229,
+    color: 0x2b303b,
     metalness: 0.0,
-    roughness: 0.92,
+    roughness: 0.88,
   });
 
   const ventWellMat = new THREE.MeshBasicMaterial({
@@ -1192,15 +1193,16 @@ export function buildRiderHelmet(THREE, opts = {}) {
   });
 
   const goggleFrameMat = new THREE.MeshStandardMaterial({
-    color: 0x16181e,
-    metalness: 0.14,
-    roughness: 0.46,
+    color: 0x282d38,
+    metalness: 0.16,
+    roughness: 0.40,
+    envMapIntensity: 1.10,
   });
 
   const goggleFoamMat = new THREE.MeshStandardMaterial({
-    color: 0x111216,
+    color: 0x212630,
     metalness: 0.0,
-    roughness: 0.98,
+    roughness: 0.94,
   });
 
   const goggleLensMat = new THREE.MeshPhysicalMaterial({

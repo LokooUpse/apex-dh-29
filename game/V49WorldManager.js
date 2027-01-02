@@ -100,7 +100,9 @@ function extractWorldVel(bikeState) {
     : finiteOr(bikeState.vz, 0);
   const speed = typeof bikeState.speed === 'number' && Number.isFinite(bikeState.speed)
     ? bikeState.speed
-    : Math.hypot(vx, vz);
+    : (typeof bikeState.speedMs === 'number' && Number.isFinite(bikeState.speedMs)
+      ? bikeState.speedMs
+      : Math.hypot(vx, vz));
   return { vx, vy, vz, speed };
 }
 
@@ -172,7 +174,9 @@ function buildLocalBikeState(bikeState, worldPos, worldVel, zone, useSlope = fal
     vz: lv.lz,
     speed: worldVel.speed,
     yaw: worldYaw - zone.yaw,
-    airborne: Boolean(bikeState.airborne),
+    airborne: bikeState.airborne !== undefined
+      ? Boolean(bikeState.airborne)
+      : (bikeState.isGrounded !== undefined ? !bikeState.isGrounded : false),
   };
 }
 
@@ -297,13 +301,13 @@ export class V49WorldManager {
     this._mountCreekUnderBridge(manifest.bridgeZone);
 
     // 2. Drifting Cloud Shadows & Volumetric Golden-Hour Sunbeams
-    this._mountCloudShadows(startZ, finishZ);
+    this._mountCloudShadows(startZ, finishZ, manifest.bridgeZone);
 
     // 3. Interactive Rock-Garden Stones
     this._mountRockGardens(manifest.rockGardenZones, startZ, finishZ);
 
     // 4. Snapping Dry Pine Branches
-    this._mountBranchClusters(startZ, finishZ);
+    this._mountBranchClusters(startZ, finishZ, manifest);
 
     // 5. Flexing Wooden North-Shore Bridge Planks
     this._mountBridgePlanks(manifest.bridgeZone);
@@ -366,7 +370,7 @@ export class V49WorldManager {
     const streamWater = createAlpineStreamWater(THREE, {
       length: 16,
       width: 4.1,
-      cascadeHeight: 2.02,
+      cascadeHeight: 1.02,
       boulders: creekEnv.boulderCoords,
       sunDir: this.sunDir,
       quality: this.quality,
@@ -392,16 +396,18 @@ export class V49WorldManager {
     };
   }
 
-  _mountCloudShadows(startZ, finishZ) {
-    const midZ = startZ + (finishZ - startZ) * 0.35;
-    const midCenter = this._sampleCenterline(midZ);
+  _mountCloudShadows(startZ, finishZ, bridgeZone) {
+    const anchorZ = Number.isFinite(bridgeZone?.zCenter)
+      ? bridgeZone.zCenter
+      : startZ + (finishZ - startZ) * 0.32;
+    const midCenter = this._sampleCenterline(anchorZ);
     const useOverlay = false;
 
     const cloudShadows = createAlpineCloudShadowsVFX(this.THREE, {
       quality: this.quality,
       sunDir: this.sunDir,
       areaSize: this.quality === 'low' ? 60 : 120,
-      center: { x: midCenter.cx, z: midZ },
+      center: { x: midCenter.cx, z: anchorZ },
       getHeight: (x, z) => this._getWorldHeight(x, z),
       includeOverlay: useOverlay,
     });
@@ -412,7 +418,7 @@ export class V49WorldManager {
 
   _mountRockGardens(rawZones, startZ, finishZ) {
     const zones = Array.isArray(rawZones) && rawZones.length > 0
-      ? rawZones.slice(0, 2)
+      ? rawZones.slice(0, 4)
       : [
           { zCenter: clamp(120, startZ + 40, finishZ - 80), halfLen: 10 },
           { zCenter: clamp(420, startZ + 40, finishZ - 80), halfLen: 10 },
@@ -468,14 +474,39 @@ export class V49WorldManager {
     }
   }
 
-  _mountBranchClusters(startZ, finishZ) {
+  _mountBranchClusters(startZ, finishZ, manifest = {}) {
     const lo = startZ + 40;
     const hi = Math.max(lo, finishZ - 80);
-    const targets = [85, 280];
+    const avoid = [];
+    if (manifest.bridgeZone && Number.isFinite(manifest.bridgeZone.zCenter)) {
+      avoid.push([manifest.bridgeZone.zCenter - 18, manifest.bridgeZone.zCenter + 18]);
+    }
+    if (manifest.dropZone && Number.isFinite(manifest.dropZone.zCenter)) {
+      avoid.push([manifest.dropZone.zCenter - 18, manifest.dropZone.zCenter + 18]);
+    }
+    for (const rg of (manifest.rockGardenZones || [])) {
+      if (Number.isFinite(rg?.zCenter)) {
+        const hl = finiteOr(rg.halfLen, 10) + 12;
+        avoid.push([rg.zCenter - hl, rg.zCenter + hl]);
+      }
+    }
+    for (const wr of (manifest.wetRootZones || [])) {
+      if (Number.isFinite(wr?.zMin) && Number.isFinite(wr?.zMax)) {
+        avoid.push([wr.zMin - 10, wr.zMax + 10]);
+      }
+    }
+    const isClear = (z) => !avoid.some(([a, b]) => z >= a && z <= b);
+    const rawTargets = [85, 280];
     const usedZ = [];
 
-    for (let i = 0; i < targets.length; i++) {
-      const zCenter = clamp(targets[i], lo, hi);
+    for (let i = 0; i < rawTargets.length; i++) {
+      let zCenter = clamp(rawTargets[i], lo, hi);
+      if (!isClear(zCenter)) {
+        for (let shift = 16; shift <= 80; shift += 16) {
+          if (zCenter + shift <= hi && isClear(zCenter + shift)) { zCenter += shift; break; }
+          if (zCenter - shift >= lo && isClear(zCenter - shift)) { zCenter -= shift; break; }
+        }
+      }
       if (usedZ.some((z) => Math.abs(z - zCenter) < 25)) continue;
       usedZ.push(zCenter);
 
@@ -528,22 +559,28 @@ export class V49WorldManager {
     const center = this._sampleCenterline(zCenter);
     const originX = finiteOr(bz.creekX, center.cx);
     const originZ = zCenter;
-    const bridgeHalfLen = 4.5;
-    const cosY = Math.cos(center.yaw);
-    const sinY = Math.sin(center.yaw);
+    const yaw = finiteOr(bz.yaw, center.yaw);
+    const bridgeHalfLen = finiteOr(bz.halfLen, 4.5);
+    const bridgeHalfWidth = finiteOr(bz.halfWidth, 1.45);
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
 
-    const entryX = originX - sinY * bridgeHalfLen;
-    const entryZ = originZ - cosY * bridgeHalfLen;
-    const exitX = originX + sinY * bridgeHalfLen;
-    const exitZ = originZ + cosY * bridgeHalfLen;
-    const yEntry = this._getWorldHeight(entryX, entryZ);
-    const yExit = this._getWorldHeight(exitX, exitZ);
-    const slope = (yExit - yEntry) / (2 * bridgeHalfLen);
-    const originY = 0.5 * (yEntry + yExit) + 0.04;
+    let slope = bz.deckSlope;
+    let originY = bz.baseY;
+    if (!Number.isFinite(slope) || !Number.isFinite(originY)) {
+      const entryX = originX - sinY * bridgeHalfLen;
+      const entryZ = originZ - cosY * bridgeHalfLen;
+      const exitX = originX + sinY * bridgeHalfLen;
+      const exitZ = originZ + cosY * bridgeHalfLen;
+      const yEntry = this._getWorldHeight(entryX, entryZ);
+      const yExit = this._getWorldHeight(exitX, exitZ);
+      slope = (yExit - yEntry) / (2 * bridgeHalfLen);
+      originY = 0.5 * (yEntry + yExit) + 0.04;
+    }
 
     const mod = createTrailFlexingPlanks(this.THREE, {
       bridgeLength: bridgeHalfLen * 2,
-      bridgeWidth: 2.6,
+      bridgeWidth: bridgeHalfWidth * 2,
       plankCount: 24,
       textureSize: 256,
       includeCurbs: true,
@@ -551,7 +588,7 @@ export class V49WorldManager {
     });
     mod.group.rotation.order = 'YXZ';
     mod.group.position.set(originX, originY, originZ);
-    mod.group.rotation.set(-Math.atan(slope), center.yaw, 0);
+    mod.group.rotation.set(-Math.atan(slope), yaw, 0);
 
     this.rootGroup.add(mod.group);
     this.bridgeZone = {
@@ -559,7 +596,7 @@ export class V49WorldManager {
       originX,
       originY,
       originZ,
-      yaw: center.yaw,
+      yaw,
       cosY,
       sinY,
       slope,
@@ -692,6 +729,7 @@ export class V49WorldManager {
         rz.module.reset();
       } else {
         restoreRocks(rz.rockSnapshots);
+        rz.module.clearParticles?.();
       }
       rz.kickedCount = 0;
     }
@@ -704,6 +742,7 @@ export class V49WorldManager {
       }
       bz.snappedCount = 0;
     }
+    this.bridgeZone?.module?.reset?.();
   }
 
   /**

@@ -21,14 +21,14 @@ export function buildFrameAndSuspension(THREE, pbr = {}) {
     frameLiveryMat:
       pbr.frameLiveryMat ||
       new THREE.MeshStandardMaterial({
-        color: 0x1e2024,
+        color: 0x2a303b,
         metalness: 0.25,
         roughness: 0.42,
       }),
     carbonMat:
       pbr.carbonMat ||
       new THREE.MeshStandardMaterial({
-        color: 0x16181c,
+        color: 0x282e39,
         metalness: 0.3,
         roughness: 0.38,
       }),
@@ -70,16 +70,16 @@ export function buildFrameAndSuspension(THREE, pbr = {}) {
     rubberArmorMat:
       pbr.rubberArmorMat ||
       new THREE.MeshStandardMaterial({
-        color: 0x16171a,
+        color: 0x282d37,
         metalness: 0.05,
-        roughness: 0.88,
+        roughness: 0.84,
       }),
     saddleLeatherMat:
       pbr.saddleLeatherMat ||
       new THREE.MeshStandardMaterial({
-        color: 0x1d1f23,
+        color: 0x2c323d,
         metalness: 0.08,
-        roughness: 0.72,
+        roughness: 0.70,
       }),
     stainlessMat:
       pbr.stainlessMat ||

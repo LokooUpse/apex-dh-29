@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from '../TSLMaterialUtils.js';
+import { createSawdustParticleTSL } from '../TSLEnvironmentShaders.js';
 /**
  * TrailFlexingPlanks.js
  * Standalone Three.js ES module for a AAA North-Shore alpine MTB wooden bridge
@@ -776,55 +778,83 @@ export function createTrailFlexingPlanks(THREE, options = {}) {
     pBaseSize[i] = 0.18;
   }
 
-  const particleGeo = trackGeo(new THREE.BufferGeometry());
-  const posAttr = new THREE.BufferAttribute(pPositions, 3);
-  const colAttr = new THREE.BufferAttribute(pColors, 3);
-  const sizeAttr = new THREE.BufferAttribute(pSizes, 1);
-  const alphaAttr = new THREE.BufferAttribute(pAlphas, 1);
-  particleGeo.setAttribute('position', posAttr);
-  particleGeo.setAttribute('color', colAttr);
-  particleGeo.setAttribute('aSize', sizeAttr);
-  particleGeo.setAttribute('aAlpha', alphaAttr);
+  const useNodeSawdust = isNodeRendererActive();
+  let particleGeo;
+  let posAttr;
+  let colAttr;
+  let sizeAttr;
+  let alphaAttr;
+  let particleMat;
+  let dustPoints;
 
-  const particleMat = trackMat(new THREE.ShaderMaterial({
-    uniforms: {
-      uMap: { value: pbrSet.dustTex || null },
-      uPixelScale: { value: 240.0 },
-    },
-    vertexShader: `
-      attribute float aSize;
-      attribute float aAlpha;
-      varying vec3 vColor;
-      varying float vAlpha;
-      uniform float uPixelScale;
-      void main() {
-        vColor = color;
-        vAlpha = aAlpha;
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = aSize * uPixelScale / max(0.35, -mvPosition.z);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D uMap;
-      varying vec3 vColor;
-      varying float vAlpha;
-      void main() {
-        if (vAlpha <= 0.004) discard;
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        float a = tex.a * vAlpha;
-        if (a <= 0.004) discard;
-        // Soft warm backlit glow lift for sunlit sawdust/grit plumes
-        vec3 lit = vColor * tex.rgb * 1.18;
-        gl_FragColor = vec4(lit, a);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    vertexColors: true,
-  }));
+  if (useNodeSawdust) {
+    const quadBase = new THREE.PlaneGeometry(1, 1);
+    particleGeo = trackGeo(new THREE.InstancedBufferGeometry());
+    particleGeo.index = quadBase.index;
+    particleGeo.setAttribute('position', quadBase.attributes.position);
+    particleGeo.setAttribute('uv', quadBase.attributes.uv);
+    particleGeo.instanceCount = PARTICLE_COUNT;
+    posAttr = new THREE.InstancedBufferAttribute(pPositions, 3);
+    colAttr = new THREE.InstancedBufferAttribute(pColors, 3);
+    sizeAttr = new THREE.InstancedBufferAttribute(pSizes, 1);
+    alphaAttr = new THREE.InstancedBufferAttribute(pAlphas, 1);
+    particleGeo.setAttribute('aPos', posAttr);
+    particleGeo.setAttribute('aCol', colAttr);
+    particleGeo.setAttribute('aSize', sizeAttr);
+    particleGeo.setAttribute('aAlpha', alphaAttr);
+    particleMat = trackMat(createSawdustParticleTSL(pbrSet.dustTex || null));
+    dustPoints = new THREE.Mesh(particleGeo, particleMat);
+  } else {
+    particleGeo = trackGeo(new THREE.BufferGeometry());
+    posAttr = new THREE.BufferAttribute(pPositions, 3);
+    colAttr = new THREE.BufferAttribute(pColors, 3);
+    sizeAttr = new THREE.BufferAttribute(pSizes, 1);
+    alphaAttr = new THREE.BufferAttribute(pAlphas, 1);
+    particleGeo.setAttribute('position', posAttr);
+    particleGeo.setAttribute('color', colAttr);
+    particleGeo.setAttribute('aSize', sizeAttr);
+    particleGeo.setAttribute('aAlpha', alphaAttr);
 
-  const dustPoints = new THREE.Points(particleGeo, particleMat);
+    particleMat = trackMat(new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: pbrSet.dustTex || null },
+        uPixelScale: { value: 240.0 },
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aAlpha;
+        varying vec3 vColor;
+        varying float vAlpha;
+        uniform float uPixelScale;
+        void main() {
+          vColor = color;
+          vAlpha = aAlpha;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uPixelScale / max(0.35, -mvPosition.z);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          if (vAlpha <= 0.004) discard;
+          vec4 tex = texture2D(uMap, gl_PointCoord);
+          float a = tex.a * vAlpha;
+          if (a <= 0.004) discard;
+          // Soft warm backlit glow lift for sunlit sawdust/grit plumes
+          vec3 lit = vColor * tex.rgb * 1.18;
+          gl_FragColor = vec4(lit, a);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      vertexColors: true,
+    }));
+
+    dustPoints = new THREE.Points(particleGeo, particleMat);
+  }
   dustPoints.name = 'SawdustGritPuffs';
   dustPoints.frustumCulled = false;
   group.add(dustPoints);
@@ -1151,6 +1181,30 @@ export function createTrailFlexingPlanks(THREE, options = {}) {
     return creakIntensity;
   }
 
+  function reset() {
+    creakIntensity = 0;
+    for (let i = 0; i < planks.length; i++) {
+      const p = planks[i];
+      const st = p.state;
+      st.deflection = 0;
+      st.velocity = 0;
+      st.tiltX = 0;
+      st.tiltZ = 0;
+      st.stress = 0;
+      p.group.position.y = p.restY;
+      p.group.rotation.x = p.restRotX;
+      p.group.rotation.z = p.restRotZ;
+    }
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      pAge[i] = pLife[i] + 1;
+      pAlphas[i] = 0;
+      pSizes[i] = 0;
+    }
+    alphaAttr.needsUpdate = true;
+    sizeAttr.needsUpdate = true;
+    dirtyParticles = false;
+  }
+
   function dispose() {
     for (let i = 0; i < ownedGeometries.length; i++) {
       ownedGeometries[i].dispose();
@@ -1170,6 +1224,7 @@ export function createTrailFlexingPlanks(THREE, options = {}) {
     group,
     planks,
     update,
+    reset,
     triggerDemoFlex,
     getCreakIntensity,
     setQuality,

@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from './TSLMaterialUtils.js';
+import { createAlpineSkyDomeTSL, createValleyMistRingTSL, createValleyMistRibbonTSL, createAlpineCloudsTSL, createAlpinePeaksTSL } from './TSLEnvironmentShaders.js';
 /**
  * AlpineBackdropModule.js
  *
@@ -97,26 +99,26 @@ export const ALPINE_ATMOSPHERE_PRESETS = {
       near: {
         forestLow: 0x0e2429, forestHigh: 0x18383b,
         rockShadow: 0x1c2b34, rockMid: 0x454446, rockSun: 0x9b7a5e,
-        snowShade: 0x8ea4be, snowSun: 0xf4dac0, alpenglow: 0xe89b68,
+        snowShade: 0x6b89b8, snowSun: 0xfff0d6, alpenglow: 0xe89b68,
         hazeColor: 0x6f809c, warmColor: 0xffb36b,
-        minHaze: 0.06, maxHaze: 0.22, snowThresh: 0.48, sunBoost: 0.14,
-        snowBase: [0.95, 0.85, 0.78],
+        minHaze: 0.05, maxHaze: 0.18, snowThresh: 0.36, sunBoost: 0.16,
+        snowBase: [0.98, 0.92, 0.84],
       },
       mid: {
         forestLow: 0x222c44, forestHigh: 0x2f3b58,
-        rockShadow: 0x35395b, rockMid: 0x5c5b78, rockSun: 0xd4966a,
-        snowShade: 0x8f96be, snowSun: 0xfdd8b4, alpenglow: 0xf6a468,
-        hazeColor: 0x8d8ab8, warmColor: 0xffb974,
-        minHaze: 0.26, maxHaze: 0.48, snowThresh: 0.40, sunBoost: 0.32,
-        snowBase: [0.95, 0.87, 0.80],
+        rockShadow: 0x243048, rockMid: 0x4b536b, rockSun: 0xc89674,
+        snowShade: 0x7a98c4, snowSun: 0xfefefe, alpenglow: 0xf4b48c,
+        hazeColor: 0x7f8fa8, warmColor: 0xffc690,
+        minHaze: 0.14, maxHaze: 0.32, snowThresh: 0.28, sunBoost: 0.24,
+        snowBase: [1.0, 0.99, 0.97],
       },
       far: {
-        forestLow: 0x444c72, forestHigh: 0x525b84,
-        rockShadow: 0x4f5682, rockMid: 0x7a7da6, rockSun: 0xdca896,
-        snowShade: 0xa6b2d8, snowSun: 0xffe8d2, alpenglow: 0xfab9a0,
-        hazeColor: 0x9ea5cf, warmColor: 0xf9be94,
-        minHaze: 0.44, maxHaze: 0.68, snowThresh: 0.34, sunBoost: 0.40,
-        snowBase: [0.97, 0.90, 0.84],
+        forestLow: 0x3b4868, forestHigh: 0x4a5778,
+        rockShadow: 0x314062, rockMid: 0x5c6888, rockSun: 0xd0a894,
+        snowShade: 0x829ec8, snowSun: 0xffffff, alpenglow: 0xf6c4a8,
+        hazeColor: 0x8c9cb8, warmColor: 0xf8c69e,
+        minHaze: 0.22, maxHaze: 0.42, snowThresh: 0.22, sunBoost: 0.28,
+        snowBase: [1.0, 0.99, 0.97],
       },
     },
   },
@@ -933,65 +935,72 @@ function buildMountainRingMesh(THREE, config) {
       const massifNoise = fbm2(wnx * 0.56 - 3.4, wny * 0.56 + 2.7, 4, 2.0, 0.52, seed + 307);
       const massifPlateau = smoothstep(0.20, 0.78, massifNoise);
       const colNoise = fbm2(nx * 0.80 + 5.2, ny * 0.80 - 3.1, 3, 2.02, 0.50, seed + 457);
-      const saddleMask = lerp(0.50, 1.12, smoothstep(0.18, 0.82, colNoise));
+      const saddleMask = lerp(0.50, 1.16, smoothstep(0.18, 0.82, colNoise));
 
-      // Ridged multifractal noise softened on all rings for broad natural alpine ridges
+      // v53.2: Sharpen ridged multifractal on mid/far rings to eliminate rounded domes
       const rawRidged = ridgedFbm2(
-        wnx * (1 + radOffset * 0.42),
-        wny * (1 + radOffset * 0.42),
+        wnx * (1 + radOffset * 0.55),
+        wny * (1 + radOffset * 0.55),
         ridgeOctaves,
-        2.06,
-        0.51,
+        2.12,
+        0.53,
         seed
       );
-      // Gentler peak exponent avoids shark-tooth triangular cones across near/mid/far rings
-      const sharpRidge = Math.pow(rawRidged, isNear ? 0.78 : isMid ? 0.84 : 0.82);
+      const sharpRidge = Math.pow(Math.max(rawRidged, 0.0001), isNear ? 0.84 : isMid ? 1.20 : 1.28);
 
       let ridgeShape;
       if (isNear) {
-        // Broad sweeping alpine shoulders while preserving sharper ridge crests
-        ridgeShape = lerp(sharpRidge, massifPlateau, 0.30);
+        ridgeShape = lerp(sharpRidge, massifPlateau, 0.24);
       } else {
-        // Crisper Dolomites ridge silhouettes with subtle massif shoulder blend
-        const combined = lerp(sharpRidge, massifPlateau, isMid ? 0.24 : 0.22);
-        ridgeShape = combined + Math.max(0, sharpRidge - 0.72) * 0.06;
+        // Angular jagged alpine massifs with crisp crest spurs breaking up broad humps
+        const combined = lerp(sharpRidge, massifPlateau, isMid ? 0.10 : 0.08);
+        ridgeShape = combined + Math.max(0, sharpRidge - 0.52) * (isMid ? 0.26 : 0.30);
       }
 
-      // Secondary macro rock mass + terraced alpine strata ledges
+      // Secondary macro rock mass + high-frequency crags & angular radial peak spurs
       const secondary = fbm2(nx * 1.65 + 4.2, ny * 1.65 - 1.9, 4, 2.02, 0.50, seed + 77);
-      const crags = ridgedFbm2(wnx * 2.65 - 2.7, wny * 2.65 + 5.1, 4, 2.08, 0.50, seed + 613);
+      const crags = ridgedFbm2(wnx * 3.15 - 2.7, wny * 3.15 + 5.1, 4, 2.14, 0.53, seed + 613);
+      const peakSpurs = ridgedFbm2(
+        wnx * 5.20 + radOffset * 1.4 + 3.1,
+        wny * 5.20 - radOffset * 1.4 - 2.3,
+        3,
+        2.16,
+        0.52,
+        seed + 829
+      );
+      const angularSpur = Math.pow(Math.max(peakSpurs, 0.0001), 1.35);
 
-      // Subtle terraced ledges so cliffs break light cleanly instead of looking smooth
+      // Subtle terraced ledges (reduced on mid/far so slopes don't read as horizontally banded humps)
       const strataWave = ridgeShape * 5.0;
       const terraced = (Math.floor(strataWave) + smoothstep(0.18, 0.82, strataWave - Math.floor(strataWave))) / 5.0;
-      ridgeShape = lerp(ridgeShape, terraced, isNear ? 0.12 : 0.16);
+      ridgeShape = lerp(ridgeShape, terraced, isNear ? 0.10 : 0.07);
 
       // Glacial cirque carving on mid/far inner amphitheater faces
       let cirqueCarve = 0;
       if (!isNear) {
         const bowlBand = smoothstep(0.16, 0.36, v) * (1.0 - smoothstep(0.42, 0.66, v));
-        const cirqueMask = ridgedFbm2(wnx * 1.25 + 1.3, wny * 1.25 - 0.8, 3, 2.02, 0.50, seed + 911);
-        const bowl = smoothstep(0.32, 0.80, 1.0 - cirqueMask);
-        cirqueCarve = bowl * bowlBand * 0.28;
+        const cirqueMask = ridgedFbm2(wnx * 1.35 + 1.3, wny * 1.35 - 0.8, 3, 2.08, 0.52, seed + 911);
+        const bowl = smoothstep(0.28, 0.78, 1.0 - cirqueMask);
+        cirqueCarve = bowl * bowlBand * 0.34;
       }
 
       // Dramatic macro silhouette framing: towering massif straight ahead (+Z, sinT > 0)
-      const vistaBoost = 1.0 + Math.max(0, sinT) * (isNear ? 0.14 : isMid ? 0.22 : 0.30);
-      const flankDrama = 1.0 + Math.pow(Math.abs(cosT), 2.0) * (isNear ? 0.12 : 0.14);
+      const vistaBoost = 1.0 + Math.max(0, sinT) * (isNear ? 0.14 : isMid ? 0.24 : 0.32);
+      const flankDrama = 1.0 + Math.pow(Math.abs(cosT), 2.0) * (isNear ? 0.12 : 0.18);
       const valleySlope = lerp(24, -18, clamp((sinT + 1) * 0.5, 0, 1));
 
       const massifBlend = isNear
-        ? 0.56 + ridgeShape * 0.90 + (secondary - 0.5) * 0.26 + (crags - 0.42) * 0.12
-        : (0.52 + ridgeShape * 0.80 + (secondary - 0.5) * 0.26 + (crags - 0.38) * 0.13) * saddleMask - cirqueCarve;
-      const radialDetail = clamp(massifBlend, 0.28, 1.66);
+        ? 0.56 + ridgeShape * 0.90 + (secondary - 0.5) * 0.24 + (crags - 0.42) * 0.16 + (angularSpur - 0.36) * 0.08
+        : (0.48 + ridgeShape * 0.88 + (secondary - 0.5) * 0.18 + (crags - 0.42) * 0.30 + (angularSpur - 0.34) * 0.24) * saddleMask - cirqueCarve;
+      const radialDetail = clamp(massifBlend, 0.26, 1.72);
       let y = baseY + valleySlope + profile * peakHeight * radialDetail * vistaBoost * flankDrama;
 
       if (r === 0) {
         y = Math.min(y, baseY + valleySlope - 35);
       }
 
-      // Balanced radial buttress displacement for natural ridges without jagged spikes
-      const jitterR = ((secondary - 0.5) * (isNear ? 22 : 36) + (crags - 0.45) * (isNear ? 10 : 18)) * profile;
+      // Stronger angular buttress displacement so flanks break into crisp alpine facets
+      const jitterR = ((secondary - 0.5) * (isNear ? 22 : 30) + (crags - 0.45) * (isNear ? 14 : 32) + (angularSpur - 0.38) * (isNear ? 6 : 22)) * profile;
       const x = cosT * (rx + jitterR);
       const z = sinT * (rz + jitterR);
 
@@ -1039,9 +1048,10 @@ function buildMountainRingMesh(THREE, config) {
     const sunDot = nx * sunDir.x + ny * sunDir.y + nz * sunDir.z;
     const sunFacing = clamp(sunDot, 0, 1);
     const noiseVar = fbm2(x * 0.015, z * 0.015, 4, 2.05, 0.52, seed + 333);
-    const strataRaw = Math.sin(y * 0.24 + noiseVar * 5.8) * 0.5 + 0.5;
-    const strataBand = smoothstep(0.22, 0.78, strataRaw);
-    const fineCrevice = ridgedFbm2(x * 0.032, z * 0.032, 3, 2.15, 0.52, seed + 719);
+    // v53.2: Tilt strata with x/z so rock veins don't form flat horizontal stripes across domes
+    const strataRaw = Math.sin(y * 0.14 + (x * 0.022 - z * 0.018) + noiseVar * 7.2) * 0.5 + 0.5;
+    const strataBand = smoothstep(0.28, 0.74, strataRaw);
+    const fineCrevice = ridgedFbm2(x * 0.038 + y * 0.012, z * 0.038 - y * 0.012, 3, 2.15, 0.54, seed + 719);
 
     // 1. Forest / valley base layer (cool pine-teal near, slate-violet mid/far)
     const forestMix = smoothstep(baseY - 12, forestEndAlt, y);
@@ -1056,31 +1066,31 @@ function buildMountainRingMesh(THREE, config) {
       1
     );
     const rockShade = clamp(
-      sunFacing * 0.72 + strataBand * 0.16 + (fineCrevice - 0.38) * 0.38,
+      sunFacing * 0.68 + strataBand * 0.06 + (fineCrevice - 0.36) * 0.52,
       0,
       1
     );
-    tempRock.copy(colRockShadow).lerp(colRockMid, smoothstep(0.16, 0.50, rockShade));
-    tempRock.lerp(colRockSun, smoothstep(0.54, 0.88, rockShade));
+    tempRock.copy(colRockShadow).lerp(colRockMid, smoothstep(0.14, 0.48, rockShade));
+    tempRock.lerp(colRockSun, smoothstep(0.52, 0.86, rockShade));
     tempColor.lerp(tempRock, rockBlend);
 
-    // 3. Smooth snowfields on upper ledges & couloirs (rose-gold lit vs lavender shadow)
-    const snowAlt = y + (slopeUp - 0.55) * (isNear ? 96 : 112) + (noiseVar - 0.5) * 44 + (strataBand - 0.5) * 20;
+    // 3. Snowfields broken up by diagonal couloirs & crag crevices instead of horizontal bands
+    const snowAlt = y + (slopeUp - 0.55) * (isNear ? 96 : 112) + (noiseVar - 0.5) * 48 + (fineCrevice - 0.5) * 34 + (strataBand - 0.5) * 6;
     const snowByAlt = smoothstep(snowStartAlt, snowFullAlt - 12, snowAlt);
-    const snowBySlope = smoothstep(isNear ? 0.36 : 0.40, isNear ? 0.72 : 0.68, slopeUp + (fineCrevice - 0.5) * (isNear ? 0.08 : 0.14));
+    const snowBySlope = smoothstep(isNear ? 0.38 : 0.40, isNear ? 0.58 : 0.58, slopeUp + (fineCrevice - 0.5) * (isNear ? 0.08 : 0.14));
     const snowBlend = clamp(snowByAlt * snowBySlope, 0, 1);
     snowMasks[i] = snowBlend;
-    tempSnow.copy(colSnowShade).lerp(colSnowSun, smoothstep(0.10, 0.72, sunFacing));
+    tempSnow.copy(colSnowShade).lerp(colSnowSun, smoothstep(0.10, 0.62, sunFacing));
     tempColor.lerp(tempSnow, snowBlend);
 
     const valleyBaseFactor = (1.0 - smoothstep(baseY - 24, baseY + (isFar ? 84 : isMid ? 64 : 42), y));
-    const baseMistMix = valleyBaseFactor * (isFar ? 0.56 : isMid ? 0.42 : 0.24);
+    const baseMistMix = valleyBaseFactor * (isFar ? 0.52 : isMid ? 0.38 : 0.22);
     const baseMistTint = tempRock.copy(colValleyFog).lerp(colValleyFogWarm, clamp(sunFacing * 0.45, 0, 0.45));
 
-    // 4. Pronounced Golden Hour alpenglow on sun-catching facets & upper crests
+    // 4. Subtle Golden Hour alpenglow without washing sunlit white snow to peach
     const glowAlt = smoothstep(isNear ? forestEndAlt : snowStartAlt - 28, snowFullAlt + 32, y);
     const glowMask = glowAlt * smoothstep(isFar ? 0.14 : 0.18, 0.82, sunFacing) * alpenglowStrength;
-    tempColor.lerp(colAlpenglow, clamp(glowMask, 0, isFar ? 0.62 : isMid ? 0.54 : 0.30));
+    tempColor.lerp(colAlpenglow, clamp(glowMask, 0, isFar ? 0.24 : isMid ? 0.20 : 0.14));
 
     // 5. Soft height-based valley mist blend at mountain bases so ridges dissolve seamlessly
     tempColor.lerp(baseMistTint, baseMistMix);
@@ -1093,7 +1103,8 @@ function buildMountainRingMesh(THREE, config) {
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('aSnowMask', new THREE.BufferAttribute(snowMasks, 1));
 
-  const material = new THREE.MeshStandardMaterial({
+  const useNodePeaks = isNodeRendererActive();
+  let material = useNodePeaks ? null : new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: detailTexture || null,
     bumpMap: bumpTexture || null,
@@ -1121,14 +1132,26 @@ function buildMountainRingMesh(THREE, config) {
     snowThresh: layerPal.snowThresh,
     sunBoost: layerPal.sunBoost,
     snowBase: layerPal.snowBase || [0.95, 0.85, 0.78],
-    rimStrength: isMid ? 1.45 : isFar ? 1.25 : 0.65,
+    rimStrength: isMid ? 0.95 : isFar ? 0.80 : 0.50,
     valleyFogBase: baseY,
     valleyFogHeight: isFar ? 148.0 : isMid ? 122.0 : 86.0,
     valleyFogMax: isFar ? 0.76 : isMid ? 0.58 : 0.34,
   };
 
-  material.customProgramCacheKey = () => hazeConfig.key;
-  material.onBeforeCompile = (shader) => {
+  if (useNodePeaks) {
+    material = createAlpinePeaksTSL({
+      detailTexture,
+      bumpTexture,
+      bumpScale,
+      roughness: isNear ? 0.95 : isMid ? 0.97 : 0.98,
+      envMapIntensity: isNear ? 1.0 : 0.0,
+      hazeConfig,
+      sunDir,
+    });
+  } else {
+    material.customProgramCacheKey = () => hazeConfig.key;
+  }
+  if (!useNodePeaks) material.onBeforeCompile = (shader) => {
     shader.uniforms.uAlpineHazeColor = { value: new THREE.Color(hazeConfig.hazeColor) };
     shader.uniforms.uAlpineWarmHaze = { value: new THREE.Color(hazeConfig.warmColor) };
     shader.uniforms.uValleyMistCool = { value: new THREE.Color(hazeConfig.mistCool) };
@@ -1203,9 +1226,11 @@ function buildMountainRingMesh(THREE, config) {
         float _alpineSnowMask = clamp(vSnowMask, 0.0, 1.0);
         #if defined( USE_COLOR )
           float _nDotS = clamp(dot(normalize(vAlpineWorldNormal), normalize(uAlpineSunDir)), 0.0, 1.0);
-          vec3 _cleanSnow = mix(uAlpineSnowBase * vec3(0.72, 0.77, 0.96), uAlpineSnowBase * vec3(1.08, 0.96, 0.86), _nDotS);
-          _cleanSnow = mix(_cleanSnow, clamp(vColor.rgb * 1.05, 0.0, 1.0), 0.44);
-          diffuseColor.rgb = mix(diffuseColor.rgb, _cleanSnow, _alpineSnowMask * 0.76);
+          vec3 _snowShadowCol = mix(vec3(0.42, 0.54, 0.72), uAlpineSnowBase * vec3(0.46, 0.58, 0.78), 0.35);
+          vec3 _snowSunCol = mix(vec3(1.0, 0.94, 0.84), uAlpineSnowBase * vec3(1.16, 1.08, 0.96), 0.30);
+          vec3 _cleanSnow = mix(_snowShadowCol, _snowSunCol, smoothstep(0.06, 0.58, _nDotS));
+          _cleanSnow = mix(_cleanSnow, clamp(vColor.rgb * 1.08, 0.0, 1.0), 0.24);
+          diffuseColor.rgb = mix(diffuseColor.rgb, _cleanSnow, _alpineSnowMask * 0.92);
         #endif`
       )
       .replace(
@@ -1239,7 +1264,7 @@ function buildMountainRingMesh(THREE, config) {
         vec3 _valleyGlow = mix(uValleyMistCool, uValleyMistWarm, clamp(_sunScatter * 0.85, 0.0, 0.92));
         float _distHaze = mix(uHazeParams.z, uHazeParams.w, _alpineDistT);
         // Preserve crisp summits against sky while smoothly submerging valley bases in glowing mist
-        float _aerialFactor = clamp(_distHaze * mix(1.0, 0.54, _summitClear), 0.0, 0.84);
+        float _aerialFactor = clamp(_distHaze * mix(1.0, 0.28, _summitClear), 0.0, 0.68);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, _layerHaze, _aerialFactor);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, _valleyGlow, clamp(_valleyMistMask * uValleyFogParams.z, 0.0, 0.88));
         gl_FragColor.rgb += uAlpineWarmHaze * _rimGlow;`
@@ -1350,7 +1375,7 @@ function buildAlpineClouds(THREE, options) {
     }
   }
 
-  const material = new THREE.ShaderMaterial({
+  const material = (isNodeRendererActive() && createAlpineCloudsTSL(cloudPal, sunDir)) || new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: new THREE.Vector3(sunDir.x, sunDir.y, sunDir.z).normalize() },
       uTopColor: { value: new THREE.Color(cloudPal.topColor) },
@@ -1475,7 +1500,7 @@ function buildValleyMistRing(
   const geometry = new THREE.CylinderGeometry(288, 256, 134, 64, 1, true);
   geometry.scale(1.06 * radiusXScale, 1.0, 1.56 * radiusZScale);
 
-  const material = new THREE.ShaderMaterial({
+  const material = (isNodeRendererActive() && createValleyMistRingTSL(atmospherePreset, sunDir)) || new THREE.ShaderMaterial({
     uniforms: {
       uMistWarmColor: { value: new THREE.Color(atmospherePreset.mistWarm) },
       uMistCoolColor: { value: new THREE.Color(atmospherePreset.mistCool) },
@@ -1569,7 +1594,7 @@ function buildValleyMistRibbons(THREE, config) {
     );
     geometry.scale(spec.scaleX, 1.0, spec.scaleZ);
 
-    const material = new THREE.ShaderMaterial({
+    const material = (isNodeRendererActive() && createValleyMistRibbonTSL(atmospherePreset, shadowCoolColor, sunDir, spec)) || new THREE.ShaderMaterial({
       uniforms: {
         uMistWarmColor: { value: new THREE.Color(atmospherePreset.mistWarm) },
         uMistCoolColor: { value: shadowCoolColor.clone() },
@@ -1699,7 +1724,7 @@ export function createAlpineSkyDome(THREE, sunDirection, options = {}) {
   });
 
   const skyGeo = new THREE.SphereGeometry(radius, 48, 28);
-  const skyMat = new THREE.ShaderMaterial({
+  const skyMat = (isNodeRendererActive() && createAlpineSkyDomeTSL(skyPal, sunVec)) || new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthTest: true,
     depthWrite: false,
@@ -2168,8 +2193,8 @@ export function createAlpineBackdrop(THREE, options = {}) {
     ridgeFreq: 1.85,
     ridgeOctaves: 5,
     seed: seed + 17,
-    snowStartAlt: nearBaseY + 134,
-    snowFullAlt: nearBaseY + 178,
+    snowStartAlt: nearBaseY + 96,
+    snowFullAlt: nearBaseY + 148,
     forestEndAlt: nearBaseY + 98,
     alpenglowStrength: 0.24,
     sunDir,
@@ -2188,25 +2213,25 @@ export function createAlpineBackdrop(THREE, options = {}) {
   const midPeaks = buildMountainRingMesh(THREE, {
     name: 'AlpineMidPeaksRing',
     center,
-    radialSegments: 30,
-    angularSegments: 200,
+    radialSegments: 36,
+    angularSegments: 240,
     innerRadiusX: midInnerX,
     innerRadiusZ: midInnerZ,
     outerRadiusX: midOuterX,
     outerRadiusZ: midOuterZ,
     baseY: midBaseY,
     peakHeight: isExtendedCourse ? 202 : 178,
-    ridgeFreq: isExtendedCourse ? 2.8 : 2.35,
+    ridgeFreq: isExtendedCourse ? 3.2 : 2.75,
     ridgeOctaves: 5,
     seed: seed + 223,
-    snowStartAlt: midBaseY + 118,
-    snowFullAlt: midBaseY + 196,
+    snowStartAlt: midBaseY + 84,
+    snowFullAlt: midBaseY + 148,
     forestEndAlt: midBaseY + 104,
     alpenglowStrength: 0.42,
     sunDir,
     detailTexture,
     bumpTexture,
-    bumpScale: 0.30,
+    bumpScale: 0.52,
     layerType: 'mid',
     atmospherePreset: activePreset,
     hazeDistScale,
@@ -2219,25 +2244,25 @@ export function createAlpineBackdrop(THREE, options = {}) {
   const peaks = buildMountainRingMesh(THREE, {
     name: 'AlpineSnowPeaksRing',
     center,
-    radialSegments: 40,
-    angularSegments: 192,
+    radialSegments: 44,
+    angularSegments: 240,
     innerRadiusX: farInnerX,
     innerRadiusZ: farInnerZ,
     outerRadiusX: farOuterX,
     outerRadiusZ: farOuterZ,
     baseY: farBaseY,
     peakHeight: isExtendedCourse ? 268 : 238,
-    ridgeFreq: 2.05,
+    ridgeFreq: 2.55,
     ridgeOctaves: 5,
     seed: seed + 409,
-    snowStartAlt: farBaseY + 115,
-    snowFullAlt: farBaseY + 206,
+    snowStartAlt: farBaseY + 78,
+    snowFullAlt: farBaseY + 152,
     forestEndAlt: farBaseY + 108,
     alpenglowStrength: 0.52,
     sunDir,
     detailTexture,
-    bumpTexture: null,
-    bumpScale: 0.0,
+    bumpTexture,
+    bumpScale: 0.24,
     layerType: 'far',
     atmospherePreset: activePreset,
     hazeDistScale,
@@ -2307,11 +2332,11 @@ export function createAlpineBackdrop(THREE, options = {}) {
         name: 'AlpineValleyMistRibbonFar',
         topRadius: (midOuterX + farInnerX) * 0.52,
         bottomRadius: (midOuterX + farInnerX) * 0.48,
-        height: 168,
+        height: 124,
         scaleX: 1.0,
         scaleZ: (midOuterZ + farInnerZ) / Math.max(1, midOuterX + farInnerX),
-        baseY: farBaseY + 74,
-        opacity: 0.28,
+        baseY: farBaseY + 46,
+        opacity: 0.22,
         followX: 0.88,
         followY: 0.78,
         followZ: 0.92,
@@ -2471,15 +2496,25 @@ export function createAlpineBackdrop(THREE, options = {}) {
     for (let i = 0; i < ringLayers.length; i++) {
       const layer = ringLayers[i];
       const lp = next.layers[layer.layerType];
+      if (!lp) continue;
+      const sb = lp.snowBase || [0.95, 0.85, 0.78];
       const shader = layer.mat?.userData?._alpineShader;
-      if (lp && shader?.uniforms) {
+      if (shader?.uniforms) {
         shader.uniforms.uAlpineHazeColor?.value?.setHex?.(lp.hazeColor);
         shader.uniforms.uAlpineWarmHaze?.value?.setHex?.(lp.warmColor);
         shader.uniforms.uValleyMistCool?.value?.setHex?.(next.mistCool ?? lp.hazeColor);
         shader.uniforms.uValleyMistWarm?.value?.setHex?.(next.mistWarm ?? lp.warmColor);
         shader.uniforms.uSnowBoost?.value?.set?.(lp.snowThresh, lp.sunBoost);
-        const sb = lp.snowBase || [0.95, 0.85, 0.78];
         shader.uniforms.uAlpineSnowBase?.value?.set?.(sb[0], sb[1], sb[2]);
+      }
+      const tu = layer.mat?.uniforms;
+      if (tu) {
+        tu.uHazeColor?.value?.setHex?.(lp.hazeColor);
+        tu.uWarmHaze?.value?.setHex?.(lp.warmColor);
+        tu.uValleyCool?.value?.setHex?.(next.mistCool ?? lp.hazeColor);
+        tu.uValleyWarm?.value?.setHex?.(next.mistWarm ?? lp.warmColor);
+        tu.uSnowParams?.value?.set?.(lp.snowThresh, lp.sunBoost);
+        tu.uSnowBase?.value?.set?.(sb[0], sb[1], sb[2]);
       }
     }
   }

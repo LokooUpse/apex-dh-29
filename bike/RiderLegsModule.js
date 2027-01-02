@@ -77,7 +77,7 @@ function createLegTextures(THREE) {
     rCtx.scale(0.5, 0.5);
     const rand = seededRand(2911);
 
-    aCtx.fillStyle = '#22262e';
+    aCtx.fillStyle = '#2d333f';
     aCtx.fillRect(0, 0, ripSize, ripSize);
     bCtx.fillStyle = '#606060';
     bCtx.fillRect(0, 0, ripSize, ripSize);
@@ -86,7 +86,7 @@ function createLegTextures(THREE) {
 
     // Fine twill/weave background noise
     for (let y = 0; y < ripSize; y += 2) {
-      const shade = 33 + Math.floor((y % 4 === 0 ? 4 : -1) + rand() * 5);
+      const shade = 45 + Math.floor((y % 4 === 0 ? 4 : -1) + rand() * 5);
       aCtx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 11})`;
       aCtx.fillRect(0, y, ripSize, 1);
       const bVal = 92 + Math.floor(rand() * 18);
@@ -790,9 +790,9 @@ export function buildRiderLegs(THREE, opts = {}) {
   }));
 
   const ripstopDarkMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.94,
-    metalness: 0.02,
+    color: 0x2d333f,
+    roughness: 0.88,
+    metalness: 0.03,
     side: THREE.DoubleSide,
   }));
 
@@ -812,9 +812,10 @@ export function buildRiderLegs(THREE, opts = {}) {
   }));
 
   const zipTapeMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x1d2129,
-    roughness: 0.34,
-    metalness: 0.25,
+    color: 0x2a303b,
+    roughness: 0.32,
+    metalness: 0.28,
+    envMapIntensity: 1.10,
   }));
 
   const roseAnodizedMat = trackMat(new THREE.MeshStandardMaterial({
@@ -847,9 +848,9 @@ export function buildRiderLegs(THREE, opts = {}) {
   }));
 
   const impactFoamMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x262b34,
-    roughness: 0.92,
-    metalness: 0.04,
+    color: 0x303643,
+    roughness: 0.86,
+    metalness: 0.05,
   }));
 
   const neopreneMat = trackMat(new THREE.MeshStandardMaterial({
@@ -862,9 +863,9 @@ export function buildRiderLegs(THREE, opts = {}) {
   }));
 
   const strapMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.74,
-    metalness: 0.08,
+    color: 0x2d333f,
+    roughness: 0.68,
+    metalness: 0.10,
   }));
 
   const sockMat = trackMat(new THREE.MeshStandardMaterial({
@@ -906,9 +907,9 @@ export function buildRiderLegs(THREE, opts = {}) {
   }));
 
   const toeBumperMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x232730,
-    roughness: 0.58,
-    metalness: 0.12,
+    color: 0x2f3542,
+    roughness: 0.52,
+    metalness: 0.14,
   }));
 
   const midsoleMat = trackMat(new THREE.MeshStandardMaterial({

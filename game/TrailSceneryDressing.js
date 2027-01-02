@@ -853,10 +853,10 @@ function createHeatherBushTexture(THREE) {
     ctx.restore();
   }
 
-  // 3. Subtle alpine rose-heather blossom spikes & delicate petals (#d95c98 / #f08bbd)
+  // 3. Subtle dusty alpine heather blossom spikes & delicate petals (#a8647c / #be7e94 / #9e6d82)
   // Elongated floral sprigs clustered along upper branch tips — zero polka-dot circles!
   for (let s = 0; s < branchTips.length; s++) {
-    if (rand() < 0.22) continue; // Not every twig blooms — keeps foliage natural
+    if (rand() < 0.28) continue; // Not every twig blooms — keeps foliage natural
     const b = branchTips[s];
     const floretCount = Math.floor(randRange(rand, 4, 9));
     for (let f = 0; f < floretCount; f++) {
@@ -867,7 +867,7 @@ function createHeatherBushTexture(THREE) {
       if (fx < 8 || fx > size - 8 || fy < 8 || fy > size - 20) continue;
 
       const tone = rand();
-      ctx.fillStyle = tone < 0.48 ? '#d95c98' : tone < 0.84 ? '#f08bbd' : '#e6a8c6';
+      ctx.fillStyle = tone < 0.46 ? '#a8647c' : tone < 0.82 ? '#be7e94' : '#9e6d82';
       ctx.save();
       ctx.translate(fx, fy);
       ctx.rotate(b.spread * 0.45 + randRange(rand, -0.65, 0.65));
@@ -1063,17 +1063,19 @@ function createGraniteTexture(THREE) {
 // Procedural Sculpted Geometries
 // ---------------------------------------------------------------------------
 function buildConiferTrunkGeometry(THREE) {
+  // v53.2: Terminate at ~81-82% of full ~10.3m spire height so trunk never pokes naked above foliage
   const height = 8.4;
-  const geo = new THREE.CylinderGeometry(0.11, 0.34, height, 7, 3, false);
-  // Shift base to y = 0 (will be embedded -0.45m per instance)
+  // Slight taper to 0.04m buried cleanly inside the upper whorls & dense apical crown tuft
+  const geo = new THREE.CylinderGeometry(0.04, 0.34, height, 7, 4, false);
+  // Shift base to y = 0 (will be embedded -0.48m+ per instance)
   geo.translate(0, height * 0.5, 0);
 
-  // Slight organic root flare at very bottom
+  // Slight organic root flare at very bottom + gentle upper taper bend
   const pos = geo.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    if (y < 0.8) {
-      const flare = 1 + (1 - y / 0.8) * 0.24;
+    if (y < 0.85) {
+      const flare = 1 + (1 - y / 0.85) * 0.26;
       pos.setX(i, pos.getX(i) * flare);
       pos.setZ(i, pos.getZ(i) * flare);
     }
@@ -1083,23 +1085,41 @@ function buildConiferTrunkGeometry(THREE) {
   return geo;
 }
 
-function buildConiferFoliageGeometry(THREE) {
-  // Unified organic conifer silhouette: 10 irregular whorls of arched, varied-tilt
-  // drooping branch-card boughs radiating around the trunk + a 3-plane pointed crown spire.
-  // Total: 48 whorl cards (4 tris each) + 3 crossed spire cards (4 tris each) = 204 tris/tree.
-  const boughRand = createSeededRandom(8317);
-  const whorls = [
-    { yBase: 1.80, count: 6, len: 3.32, width: 2.68, droop: 0.84, pitch: 0.55, baseAO: 0.66 },
-    { yBase: 2.58, count: 6, len: 3.06, width: 2.48, droop: 0.78, pitch: 0.54, baseAO: 0.70 },
-    { yBase: 3.34, count: 6, len: 2.80, width: 2.30, droop: 0.72, pitch: 0.52, baseAO: 0.74 },
-    { yBase: 4.10, count: 5, len: 2.56, width: 2.12, droop: 0.64, pitch: 0.51, baseAO: 0.78 },
-    { yBase: 4.86, count: 5, len: 2.32, width: 1.96, droop: 0.56, pitch: 0.50, baseAO: 0.82 },
-    { yBase: 5.62, count: 5, len: 2.08, width: 1.80, droop: 0.48, pitch: 0.48, baseAO: 0.86 },
-    { yBase: 6.38, count: 4, len: 1.86, width: 1.66, droop: 0.40, pitch: 0.47, baseAO: 0.90 },
-    { yBase: 7.12, count: 4, len: 1.65, width: 1.52, droop: 0.32, pitch: 0.45, baseAO: 0.94 },
-    { yBase: 7.82, count: 4, len: 1.38, width: 1.30, droop: 0.24, pitch: 0.44, baseAO: 0.97 },
-    { yBase: 8.50, count: 3, len: 1.08, width: 1.04, droop: 0.18, pitch: 0.42, baseAO: 0.99 },
-  ];
+function buildConiferFoliageGeometry(THREE, variant = 0) {
+  // v53 Stage 1: Natural sharp-spired alpine spruce with 2 distinct organic archetypes:
+  //   variant 0 = slender pointed alpine spruce
+  //   variant 1 = rugged asymmetric older spruce with broader lower boughs & irregular tier rhythm
+  const isRugged = variant === 1;
+  const boughRand = createSeededRandom(isRugged ? 19423 : 8317);
+  const windBiasAng = isRugged ? 0.85 : -0.4;
+
+  const whorls = isRugged
+    ? [
+        { yBase: 1.55, count: 6, len: 3.68, width: 2.86, droop: 0.96, pitch: 0.58, baseAO: 0.64 },
+        { yBase: 2.42, count: 6, len: 3.38, width: 2.66, droop: 0.88, pitch: 0.56, baseAO: 0.68 },
+        { yBase: 3.28, count: 5, len: 2.94, width: 2.38, droop: 0.78, pitch: 0.53, baseAO: 0.73 },
+        { yBase: 4.18, count: 6, len: 2.68, width: 2.18, droop: 0.68, pitch: 0.51, baseAO: 0.78 },
+        { yBase: 5.02, count: 5, len: 2.28, width: 1.92, droop: 0.56, pitch: 0.49, baseAO: 0.82 },
+        { yBase: 5.86, count: 5, len: 1.96, width: 1.72, droop: 0.46, pitch: 0.46, baseAO: 0.86 },
+        { yBase: 6.66, count: 4, len: 1.62, width: 1.48, droop: 0.35, pitch: 0.44, baseAO: 0.90 },
+        { yBase: 7.42, count: 4, len: 1.30, width: 1.24, droop: 0.24, pitch: 0.40, baseAO: 0.94 },
+        { yBase: 8.12, count: 3, len: 0.98, width: 0.96, droop: 0.16, pitch: 0.34, baseAO: 0.97 },
+        { yBase: 8.76, count: 3, len: 0.68, width: 0.72, droop: 0.09, pitch: 0.26, baseAO: 0.99 },
+        { yBase: 9.32, count: 3, len: 0.42, width: 0.48, droop: 0.04, pitch: 0.16, baseAO: 1.00 },
+      ]
+    : [
+        { yBase: 1.75, count: 6, len: 3.18, width: 2.54, droop: 0.84, pitch: 0.55, baseAO: 0.66 },
+        { yBase: 2.52, count: 6, len: 2.94, width: 2.38, droop: 0.78, pitch: 0.54, baseAO: 0.70 },
+        { yBase: 3.30, count: 6, len: 2.66, width: 2.20, droop: 0.70, pitch: 0.52, baseAO: 0.74 },
+        { yBase: 4.08, count: 5, len: 2.40, width: 2.02, droop: 0.62, pitch: 0.50, baseAO: 0.78 },
+        { yBase: 4.88, count: 5, len: 2.12, width: 1.82, droop: 0.52, pitch: 0.48, baseAO: 0.82 },
+        { yBase: 5.66, count: 5, len: 1.84, width: 1.62, droop: 0.43, pitch: 0.46, baseAO: 0.86 },
+        { yBase: 6.44, count: 4, len: 1.56, width: 1.42, droop: 0.34, pitch: 0.43, baseAO: 0.90 },
+        { yBase: 7.20, count: 4, len: 1.26, width: 1.18, droop: 0.24, pitch: 0.38, baseAO: 0.94 },
+        { yBase: 7.92, count: 4, len: 0.96, width: 0.94, droop: 0.16, pitch: 0.32, baseAO: 0.97 },
+        { yBase: 8.60, count: 3, len: 0.66, width: 0.68, droop: 0.09, pitch: 0.24, baseAO: 0.99 },
+        { yBase: 9.20, count: 3, len: 0.40, width: 0.44, droop: 0.04, pitch: 0.14, baseAO: 1.00 },
+      ];
 
   const parts = [];
   const tmpNorm = new THREE.Vector3();
@@ -1107,21 +1127,24 @@ function buildConiferFoliageGeometry(THREE) {
 
   for (let wIdx = 0; wIdx < whorls.length; wIdx++) {
     const w = whorls[wIdx];
-    const whorlPhase = wIdx * 1.31 + randRange(boughRand, -0.35, 0.35);
+    const whorlPhase = wIdx * 1.47 + randRange(boughRand, -0.42, 0.42);
+    const tierBreath = randRange(boughRand, 0.88, 1.12);
 
     for (let i = 0; i < w.count; i++) {
-      const len = w.len * randRange(boughRand, 0.84, 1.14);
-      const width = w.width * randRange(boughRand, 0.86, 1.14);
-      const droop = w.droop * randRange(boughRand, 0.78, 1.24);
-      const pitch = w.pitch + randRange(boughRand, -0.14, 0.16);
-      const roll = randRange(boughRand, -0.22, 0.22);
-      const yaw = whorlPhase + (i / w.count) * Math.PI * 2 + randRange(boughRand, -0.28, 0.28);
+      const yaw = whorlPhase + (i / w.count) * Math.PI * 2 + randRange(boughRand, -0.34, 0.34);
+      // Natural windward/leeward crown asymmetry so trees never look like machine-turned cones
+      const asym = 1.0 + (isRugged ? 0.18 : 0.10) * Math.cos(yaw - windBiasAng);
+      const len = w.len * tierBreath * asym * randRange(boughRand, 0.76, 1.22);
+      const width = w.width * randRange(boughRand, 0.82, 1.18);
+      const droop = w.droop * randRange(boughRand, 0.72, 1.28);
+      const pitch = w.pitch + randRange(boughRand, -0.16, 0.18);
+      const roll = randRange(boughRand, -0.26, 0.26);
 
       // 1x2 segments = 4 tris/card -> smooth arched droop along length
       const card = new THREE.PlaneGeometry(width, len, 1, 2);
       // Orient so v=1 (trunk attach) is at -Z and v=0 (ragged needle tip) is at +Z
       card.rotateX(-Math.PI / 2);
-      card.translate(0, 0, len * 0.40);
+      card.translate(0, 0, len * 0.38);
 
       const pos = card.getAttribute('position');
       const uv = card.getAttribute('uv');
@@ -1145,9 +1168,9 @@ function buildConiferFoliageGeometry(THREE) {
       card.rotateZ(roll);
       card.rotateY(yaw);
       card.translate(
-        randRange(boughRand, -0.05, 0.05),
-        w.yBase + randRange(boughRand, -0.18, 0.18),
-        randRange(boughRand, -0.05, 0.05)
+        randRange(boughRand, -0.07, 0.07),
+        w.yBase + randRange(boughRand, -0.24, 0.24),
+        randRange(boughRand, -0.07, 0.07)
       );
 
       // Blend normals outward/upward like a unified conifer crown for smooth wrap lighting
@@ -1163,84 +1186,156 @@ function buildConiferFoliageGeometry(THREE) {
     }
   }
 
-  // Lush pointed crown spire (3 planes at 60° intervals with v=0 tip pointing UP)
-  const spireH = 2.65;
-  const spireW = 1.48;
-  for (let s = 0; s < 3; s++) {
-    const spire = new THREE.PlaneGeometry(spireW, spireH, 1, 2);
-    // Flip 180 deg around Z so v=1 (woody stem base) is at bottom and v=0 (pointed tips) is at top
+  // v53.2: Dense, softly tapered evergreen crown tuft (4 crossed planes + apical crown tuft collar)
+  // Full height reaches ~10.25m (rugged) / ~10.40m (slender), keeping trunk (8.4m) buried at ~81-82%.
+  const spireH = isRugged ? 2.75 : 2.90;
+  const spireW = isRugged ? 1.56 : 1.48;
+  const spireBaseY = 7.50;
+  const tipBendX = isRugged ? 0.06 : -0.04;
+  const tipBendZ = isRugged ? -0.05 : 0.03;
+  const spirePlanes = 4;
+  for (let s = 0; s < spirePlanes; s++) {
+    const spire = new THREE.PlaneGeometry(spireW, spireH, 1, 3);
+    // Flip 180 deg around Z so v=1 (stem base) is at bottom and v=0 (needle tip) is at top
     spire.rotateZ(Math.PI);
     const pos = spire.getAttribute('position');
     const uv = spire.getAttribute('uv');
     const colors = new Float32Array(pos.count * 3);
 
     for (let v = 0; v < pos.count; v++) {
-      const t = clamp(1.0 - uv.getY(v), 0, 1); // 0 bottom, 1 top apex
-      const taper = 1.0 - t * 0.42;
+      const t = clamp(1.0 - uv.getY(v), 0, 1); // 0 bottom, 1 apex
+      // Keep enough width (0.14 min) so alpha-tested needles stay lush at the tip instead of eroding to a black spike
+      const taper = 0.14 + 0.86 * Math.pow(1.0 - t, 1.05);
       pos.setX(v, pos.getX(v) * taper);
-      const ao = clamp(0.88 + 0.12 * t, 0.85, 1.0);
+      const ao = clamp(0.84 + 0.16 * t, 0.82, 1.0);
       colors[v * 3] = ao;
-      colors[v * 3 + 1] = clamp(ao * 1.02, 0.85, 1.0);
+      colors[v * 3 + 1] = clamp(ao * 1.03, 0.82, 1.0);
       colors[v * 3 + 2] = ao * 0.96;
     }
 
     spire.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     spire.translate(0, spireH * 0.5, 0);
-    spire.rotateY(s * (Math.PI / 3) + 0.25);
-    spire.translate(0, 7.85, 0);
+    spire.rotateY(s * (Math.PI / spirePlanes) + (isRugged ? 0.36 : 0.14));
+    // Gentle organic tip curve
+    const sPos = spire.getAttribute('position');
+    for (let v = 0; v < sPos.count; v++) {
+      const ht = clamp(sPos.getY(v) / spireH, 0, 1);
+      sPos.setX(v, sPos.getX(v) + tipBendX * ht * ht);
+      sPos.setZ(v, sPos.getZ(v) + tipBendZ * ht * ht);
+    }
+    spire.translate(0, spireBaseY, 0);
     spire.computeVertexNormals();
 
     const norm = spire.getAttribute('normal');
-    for (let v = 0; v < pos.count; v++) {
-      radialUp.set(pos.getX(v), 1.4, pos.getZ(v)).normalize();
-      tmpNorm.fromBufferAttribute(norm, v).lerp(radialUp, 0.65).normalize();
+    for (let v = 0; v < sPos.count; v++) {
+      radialUp.set(sPos.getX(v), 1.6, sPos.getZ(v)).normalize();
+      tmpNorm.fromBufferAttribute(norm, v).lerp(radialUp, 0.68).normalize();
       norm.setXYZ(v, tmpNorm.x, tmpNorm.y, tmpNorm.z);
     }
 
     parts.push(spire);
   }
 
+  // Extra dense apical crown tuft collar wrapping the trunk top (y = 8.35..9.60)
+  const tuftLayers = [
+    { y: 8.35, count: 4, len: 1.05, width: 1.06, pitch: 0.42 },
+    { y: 9.05, count: 4, len: 0.72, width: 0.82, pitch: 0.30 },
+    { y: 9.60, count: 3, len: 0.48, width: 0.62, pitch: 0.18 },
+  ];
+  for (let tl = 0; tl < tuftLayers.length; tl++) {
+    const layer = tuftLayers[tl];
+    const phase = tl * 1.15 + (isRugged ? 0.4 : -0.2);
+    for (let i = 0; i < layer.count; i++) {
+      const card = new THREE.PlaneGeometry(layer.width, layer.len, 1, 2);
+      card.rotateX(-Math.PI / 2);
+      card.translate(0, 0, layer.len * 0.30);
+      const pos = card.getAttribute('position');
+      const uv = card.getAttribute('uv');
+      const colors = new Float32Array(pos.count * 3);
+      for (let v = 0; v < pos.count; v++) {
+        const t = clamp(1.0 - uv.getY(v), 0, 1);
+        pos.setY(v, pos.getY(v) - 0.08 * t * t);
+        const ao = clamp(0.88 + 0.12 * t, 0.86, 1.0);
+        colors[v * 3] = ao;
+        colors[v * 3 + 1] = clamp(ao * 1.02, 0.86, 1.0);
+        colors[v * 3 + 2] = ao * 0.96;
+      }
+      card.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      card.rotateX(-layer.pitch);
+      card.rotateZ(randRange(boughRand, -0.18, 0.18));
+      card.rotateY(phase + (i / layer.count) * Math.PI * 2 + randRange(boughRand, -0.28, 0.28));
+      card.translate(0, layer.y, 0);
+      card.computeVertexNormals();
+      const norm = card.getAttribute('normal');
+      for (let v = 0; v < pos.count; v++) {
+        radialUp.set(pos.getX(v), 1.4, pos.getZ(v)).normalize();
+        tmpNorm.fromBufferAttribute(norm, v).lerp(radialUp, 0.70).normalize();
+        norm.setXYZ(v, tmpNorm.x, tmpNorm.y, tmpNorm.z);
+      }
+      parts.push(card);
+    }
+  }
+
   return mergeGeometries(THREE, parts);
 }
 
 function buildGrassFernClusterGeometry(THREE) {
-  // Low, natural splayed rosette: 6 arched frond cards tilted outward 30°–48°
-  // Height reduced by ~25% (0.92m -> 0.68m) so tufts never read as tall vertical X-cards.
-  // Vertical root-to-tip vertex-color AO gradient: 0.42 at ground base -> 1.0 at frond tips.
+  // v53.2: Organic asymmetric splayed rosette: 6 varied frond cards with per-frond width/height,
+  // roll twist, uneven splay (26°-54°), and deeper root tuck so tufts never read as flat X-cards.
+  const fernRand = createSeededRandom(3191);
   const parts = [];
-  const planeW = 1.08;
-  const planeH = 0.68;
-  const splayAnglesDeg = [32, 45, 36, 48, 34, 42];
+  const baseW = 1.08;
+  const baseH = 0.66;
+  const splayAnglesDeg = [28, 49, 35, 54, 31, 44];
   const cardCount = splayAnglesDeg.length;
 
   for (let i = 0; i < cardCount; i++) {
+    const planeW = baseW * randRange(fernRand, 0.84, 1.16);
+    const planeH = baseH * randRange(fernRand, 0.74, 1.14);
+    const archScale = randRange(fernRand, 0.16, 0.28);
+    const cupScale = randRange(fernRand, 0.03, 0.08);
+    const sideSkew = randRange(fernRand, -0.05, 0.05);
     const p = new THREE.PlaneGeometry(planeW, planeH, 2, 3);
     const pos = p.getAttribute('position');
     const colors = new Float32Array(pos.count * 3);
+    const frondTint = 0.92 + ((i * 7) % 5) * 0.028;
 
     for (let v = 0; v < pos.count; v++) {
       const yNorm = clamp((pos.getY(v) + planeH * 0.5) / planeH, 0, 1); // 0 bottom, 1 top
       const xNorm = pos.getX(v) / (planeW * 0.5);
 
-      // Gentle outward droop/arch along local +Z so tips gracefully curl toward the ground
-      const arch = yNorm * yNorm * 0.16 + Math.abs(xNorm) * yNorm * 0.04;
+      // Tuck wide base corners inward so slopes don't expose flat card edges
+      const baseTaper = 0.74 + 0.26 * clamp(yNorm / 0.55, 0, 1);
+      pos.setX(v, pos.getX(v) * baseTaper + sideSkew * yNorm * yNorm);
+
+      // Deeper soil-line vertex tuck (0.06..0.11m); gently curl outer upper tips downward
+      const baseDip = (1.0 - clamp(yNorm / 0.40, 0, 1)) * (0.065 + Math.abs(xNorm) * 0.04);
+      const tipDroop = Math.max(0, yNorm - 0.52) * Math.max(0, yNorm - 0.52) * 0.26;
+      pos.setY(v, pos.getY(v) - baseDip - tipDroop);
+
+      // Asymmetric outward arch & slight blade cupping
+      const arch = yNorm * yNorm * archScale + Math.abs(xNorm) * yNorm * cupScale;
       pos.setZ(v, arch);
 
-      // Root-to-tip vertex-color AO gradient (0.62 at base -> 1.0 at tip)
-      const ao = 0.62 + 0.38 * Math.pow(yNorm, 0.72);
-      colors[v * 3] = ao;
-      colors[v * 3 + 1] = ao;
-      colors[v * 3 + 2] = ao;
+      // Deepened root-base AO (bottom 28% darkened to 0.40-0.54) -> sunlit alpine olive tips
+      const rootMask = clamp(yNorm / 0.28, 0, 1);
+      const aoBase = 0.40 + 0.14 * rootMask;
+      const ao = aoBase + (1.0 - aoBase) * Math.pow(yNorm, 0.78);
+      const warmTip = yNorm * 0.05;
+      colors[v * 3] = clamp((ao + warmTip * 0.5) * frondTint, 0.36, 1.0);
+      colors[v * 3 + 1] = clamp((ao + warmTip) * frondTint, 0.38, 1.0);
+      colors[v * 3 + 2] = clamp((ao - warmTip * 0.35) * frondTint, 0.34, 0.96);
     }
 
     p.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    // Pivot bottom edge on ground (y = 0)
-    p.translate(0, planeH * 0.5, 0);
-    // Splay outward at 30–48° into a low rosette
-    p.rotateX((splayAnglesDeg[i] * Math.PI) / 180);
-    // Slight offset outward from exact center to form an organic rosette collar
-    p.translate(0, 0, 0.04);
-    p.rotateY((i * Math.PI * 2) / cardCount + ((i % 2) * 0.18 - 0.09));
+    // Pivot bottom edge slightly below ground (y = 0)
+    p.translate(0, planeH * 0.5 - 0.02, 0);
+    // Asymmetric splay & subtle roll twist to break planar symmetry
+    p.rotateX(((splayAnglesDeg[i] + randRange(fernRand, -4, 5)) * Math.PI) / 180);
+    p.rotateZ(randRange(fernRand, -0.18, 0.18));
+    // Slight varied radial offset from center
+    p.translate(randRange(fernRand, -0.04, 0.04), 0, randRange(fernRand, 0.02, 0.08));
+    p.rotateY((i * Math.PI * 2) / cardCount + randRange(fernRand, -0.34, 0.34));
     p.computeVertexNormals();
     parts.push(p);
   }
@@ -1254,10 +1349,10 @@ function buildHeatherBushGeometry(THREE) {
   // AO darkening — completely eliminates smooth polka-dot sphere silhouettes.
   const rand = createSeededRandom(6121);
   const tufts = [
-    { x: 0.00, y: 0.00, z: 0.00, scale: 1.06, cardCount: 5 },
-    { x: 0.42, y: -0.02, z: 0.22, scale: 0.80, cardCount: 4 },
-    { x: -0.40, y: -0.02, z: -0.18, scale: 0.84, cardCount: 4 },
-    { x: 0.08, y: -0.03, z: -0.38, scale: 0.76, cardCount: 4 },
+    { x: 0.00, y: -0.02, z: 0.00, scale: 1.06, cardCount: 5 },
+    { x: 0.38, y: -0.06, z: 0.20, scale: 0.80, cardCount: 4 },
+    { x: -0.36, y: -0.06, z: -0.16, scale: 0.84, cardCount: 4 },
+    { x: 0.07, y: -0.07, z: -0.34, scale: 0.76, cardCount: 4 },
   ];
 
   const parts = [];
@@ -1268,6 +1363,7 @@ function buildHeatherBushGeometry(THREE) {
       const h = randRange(rand, 0.62, 0.84) * tuft.scale;
       const card = new THREE.PlaneGeometry(w, h, 2, 2);
       const pos = card.getAttribute('position');
+      const sprayTint = randRange(rand, 0.93, 1.05);
 
       // Base orientation of this foliage spray inside the tuft
       const splayDeg = randRange(rand, 22, 46);
@@ -1276,18 +1372,24 @@ function buildHeatherBushGeometry(THREE) {
       for (let v = 0; v < pos.count; v++) {
         const yNorm = clamp((pos.getY(v) + h * 0.5) / h, 0, 1);
         const xNorm = pos.getX(v) / (w * 0.5);
+        // Tuck base skirt inward & downward so outer bush edges hug slopes
+        const baseTaper = 0.80 + 0.20 * clamp(yNorm / 0.50, 0, 1);
+        pos.setX(v, pos.getX(v) * baseTaper);
+        const baseDip = (1.0 - clamp(yNorm / 0.35, 0, 1)) * (0.045 + Math.abs(xNorm) * 0.035);
+        const tipDroop = Math.max(0, yNorm - 0.60) * 0.08 * Math.abs(xNorm);
+        pos.setY(v, pos.getY(v) - baseDip - tipDroop);
         // Subtle organic cup/arch so cards catch light across curved leaves
-        const arch = yNorm * yNorm * 0.14 - xNorm * xNorm * 0.08;
+        const arch = yNorm * yNorm * 0.16 - xNorm * xNorm * 0.09;
         pos.setZ(v, arch);
       }
 
       card.translate(0, h * 0.5, 0);
       card.rotateX((splayDeg * Math.PI) / 180);
-      card.translate(0, 0, 0.05 * tuft.scale);
+      card.translate(0, 0, 0.04 * tuft.scale);
       card.rotateY(yaw);
       card.translate(tuft.x, tuft.y, tuft.z);
 
-      // Core-to-tip vertex-color AO darkening (lifted core 0.54 -> sunlit outer tips 1.0)
+      // Root-first core-to-tip vertex-color AO: bottom 25% darkened to 0.42-0.54
       const worldPos = card.getAttribute('position');
       const colors = new Float32Array(worldPos.count * 3);
       for (let v = 0; v < worldPos.count; v++) {
@@ -1295,12 +1397,17 @@ function buildHeatherBushGeometry(THREE) {
         const vy = worldPos.getY(v);
         const vz = worldPos.getZ(v);
         const distFromCore = Math.hypot(vx, vy * 1.1, vz);
-        const heightNorm = clamp(vy / 0.82, 0, 1);
+        const heightNorm = clamp((vy + 0.06) / 0.86, 0, 1);
         const radialNorm = clamp(distFromCore / 1.05, 0, 1);
-        const ao = clamp(0.54 + 0.30 * heightNorm + 0.20 * radialNorm, 0.54, 1.0);
-        colors[v * 3] = ao;
-        colors[v * 3 + 1] = ao;
-        colors[v * 3 + 2] = ao;
+        const rootMask = clamp(heightNorm / 0.25, 0, 1);
+        const aoBase = 0.42 + 0.12 * rootMask;
+        // Only apply radial sunlit lift above the soil base so low outer corners stay anchored
+        const radialLift = radialNorm * clamp((heightNorm - 0.22) / 0.55, 0, 1) * 0.14;
+        const ao = clamp(aoBase + (0.48 * Math.pow(heightNorm, 0.80)) + radialLift, 0.42, 1.0);
+        const crownWarm = heightNorm * 0.04;
+        colors[v * 3] = clamp((ao + crownWarm * 0.4) * sprayTint, 0.38, 1.0);
+        colors[v * 3 + 1] = clamp((ao + crownWarm * 0.8) * sprayTint, 0.40, 1.0);
+        colors[v * 3 + 2] = clamp((ao - crownWarm * 0.25) * sprayTint, 0.36, 0.96);
       }
 
       card.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -1557,24 +1664,34 @@ function buildShoulderGrassTuftGeometry(THREE) {
     const pos = p.getAttribute('position');
     const colors = new Float32Array(pos.count * 3);
 
+    const tuftTint = 0.94 + ((i * 3) % 4) * 0.03;
     for (let v = 0; v < pos.count; v++) {
       const yNorm = clamp((pos.getY(v) + planeH * 0.5) / planeH, 0, 1);
       const xNorm = pos.getX(v) / (planeW * 0.5);
+      // Tuck base skirt inward & downward to anchor into shoulder soil
+      const baseTaper = 0.80 + 0.20 * clamp(yNorm / 0.50, 0, 1);
+      pos.setX(v, pos.getX(v) * baseTaper);
+      const baseDip = (1.0 - clamp(yNorm / 0.35, 0, 1)) * (0.04 + Math.abs(xNorm) * 0.02);
+      const tipDroop = Math.max(0, yNorm - 0.65) * 0.06;
+      pos.setY(v, pos.getY(v) - baseDip - tipDroop);
       // Graceful outward curl toward the dirt shoulder
-      const arch = yNorm * yNorm * 0.11 + Math.abs(xNorm) * yNorm * 0.03;
+      const arch = yNorm * yNorm * 0.12 + Math.abs(xNorm) * yNorm * 0.035;
       pos.setZ(v, arch);
 
-      // Soft root-to-tip vertex-color AO (0.55 at soil base -> 1.0 at sunlit tips)
-      const ao = 0.55 + 0.45 * Math.pow(yNorm, 0.75);
-      colors[v * 3] = ao;
-      colors[v * 3 + 1] = ao;
-      colors[v * 3 + 2] = ao;
+      // Deepened root-to-tip vertex-color AO (0.42-0.54 bottom 25% -> sunlit olive tips)
+      const rootMask = clamp(yNorm / 0.25, 0, 1);
+      const aoBase = 0.42 + 0.12 * rootMask;
+      const ao = aoBase + (1.0 - aoBase) * Math.pow(yNorm, 0.78);
+      const warmTip = yNorm * 0.04;
+      colors[v * 3] = clamp((ao + warmTip * 0.5) * tuftTint, 0.38, 1.0);
+      colors[v * 3 + 1] = clamp((ao + warmTip) * tuftTint, 0.40, 1.0);
+      colors[v * 3 + 2] = clamp((ao - warmTip * 0.35) * tuftTint, 0.36, 0.96);
     }
 
     p.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     p.translate(0, planeH * 0.5, 0);
     p.rotateX((splayAnglesDeg[i] * Math.PI) / 180);
-    p.translate(0, 0, 0.025);
+    p.translate(0, 0, 0.02);
     p.rotateY((i * Math.PI * 2) / cardCount + ((i % 2) * 0.22 - 0.11));
     p.computeVertexNormals();
     parts.push(p);
@@ -1669,9 +1786,10 @@ function buildEmbeddedCobbleClusterGeometry(THREE) {
   // Vertical profile is centered so ~65% of stone height sits below y=0 (soil line),
   // protruding only ~0.025..0.042m above the dirt at scale 1.0.
   const specs = [
-    { ox: 0.0, oz: 0.0, r: 0.072, sx: 1.32, sy: 0.92, sz: 0.98, rotY: 0.35, sinkFrac: 0.65, shade: 0.96 },
-    { ox: 0.095, oz: 0.042, r: 0.048, sx: 1.18, sy: 0.84, sz: 1.05, rotY: 1.62, sinkFrac: 0.68, shade: 0.88 },
-    { ox: -0.078, oz: -0.048, r: 0.038, sx: 1.24, sy: 0.80, sz: 0.88, rotY: 2.74, sinkFrac: 0.70, shade: 0.82 },
+    { ox: 0.0, oz: 0.0, r: 0.082, sx: 1.38, sy: 0.78, sz: 1.06, rotY: 0.35, sinkFrac: 0.56, shade: 1.02 },
+    { ox: 0.112, oz: 0.048, r: 0.056, sx: 1.26, sy: 0.72, sz: 1.08, rotY: 1.62, sinkFrac: 0.59, shade: 0.95 },
+    { ox: -0.092, oz: -0.054, r: 0.046, sx: 1.30, sy: 0.68, sz: 0.92, rotY: 2.74, sinkFrac: 0.62, shade: 0.90 },
+    { ox: -0.028, oz: 0.088, r: 0.036, sx: 1.22, sy: 0.62, sz: 0.96, rotY: 4.18, sinkFrac: 0.64, shade: 0.88 },
   ];
 
   const parts = [];
@@ -1714,12 +1832,12 @@ function buildEmbeddedCobbleClusterGeometry(THREE) {
     for (let i = 0; i < gPos.count; i++) {
       const py = gPos.getY(i);
       const ny = gNorm.getY(i);
-      const dirtRim = clamp(1.0 - (py + 0.01) / 0.032, 0, 1);
-      const topLift = clamp(ny, 0, 1) * 0.12;
-      const baseLum = (sp.shade + topLift) * (1.0 - dirtRim * 0.24);
-      colors[i * 3] = clamp(baseLum * 1.02, 0, 1);
-      colors[i * 3 + 1] = clamp(baseLum * 0.96, 0, 1);
-      colors[i * 3 + 2] = clamp(baseLum * 0.89, 0, 1);
+      const dirtRim = clamp(1.0 - (py + 0.012) / 0.034, 0, 1);
+      const topLift = clamp(ny, 0, 1) * 0.16;
+      const baseLum = (sp.shade + topLift) * (1.0 - dirtRim * 0.22);
+      colors[i * 3] = clamp(baseLum * 1.00, 0, 1);
+      colors[i * 3 + 1] = clamp(baseLum * 0.99, 0, 1);
+      colors[i * 3 + 2] = clamp(baseLum * 0.96, 0, 1);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     parts.push(geo);
@@ -1814,35 +1932,35 @@ function buildTimberWaterBarGeometry(THREE) {
 }
 
 function buildSurfaceRootletGeometry(THREE) {
-  // Thin gnarled woody root tendril with a forked sub-tendril peeking out of the dirt margin.
-  // Low arch (~0.018..0.030m) so both ends bury cleanly beneath the surface.
-  const mainLen = 0.90;
-  const main = new THREE.CylinderGeometry(0.008, 0.018, mainLen, 5, 6, false);
+  // v53.1: Fuller weathered trail-root geometry so roots read as rounded wood, not thin scratches.
+  // Gentle arch (~0.028..0.044m) with buried ends (-0.018m) so both ends anchor cleanly into dirt.
+  const mainLen = 1.02;
+  const main = new THREE.CylinderGeometry(0.016, 0.032, mainLen, 6, 6, false);
   main.rotateZ(Math.PI / 2);
 
   const mPos = main.getAttribute('position');
   for (let i = 0; i < mPos.count; i++) {
-    const x = mPos.getX(i); // -0.45 .. +0.45
+    const x = mPos.getX(i); // -0.51 .. +0.51
     const y = mPos.getY(i);
     const z = mPos.getZ(i);
     const t = clamp((x + mainLen * 0.5) / mainLen, 0, 1);
-    const curveZ = Math.sin(t * Math.PI * 2.1) * 0.052 + Math.cos(t * Math.PI * 3.4) * 0.014;
-    const archY = Math.sin(t * Math.PI) * 0.028 - 0.008;
+    const curveZ = Math.sin(t * Math.PI * 2.1) * 0.062 + Math.cos(t * Math.PI * 3.4) * 0.018;
+    const archY = Math.sin(t * Math.PI) * 0.044 - 0.018;
     const gnarl = 1.0 + Math.sin(t * Math.PI * 5.0) * 0.18;
-    mPos.setXYZ(i, x, y * 0.60 * gnarl + archY, z * gnarl + curveZ);
+    mPos.setXYZ(i, x, y * 0.72 * gnarl + archY, z * gnarl + curveZ);
   }
   main.computeVertexNormals();
 
-  const fork = new THREE.CylinderGeometry(0.004, 0.009, 0.34, 4, 2, false);
+  const fork = new THREE.CylinderGeometry(0.009, 0.018, 0.42, 5, 2, false);
   fork.rotateZ(Math.PI / 2);
   fork.rotateY(0.56);
   const fPos = fork.getAttribute('position');
   for (let i = 0; i < fPos.count; i++) {
     const fx = fPos.getX(i);
-    const t = clamp((fx + 0.17) / 0.34, 0, 1);
-    fPos.setY(i, fPos.getY(i) * 0.65 + Math.sin(t * Math.PI) * 0.016 - 0.006);
+    const t = clamp((fx + 0.21) / 0.42, 0, 1);
+    fPos.setY(i, fPos.getY(i) * 0.74 + Math.sin(t * Math.PI) * 0.028 - 0.015);
   }
-  fork.translate(0.14, 0.0, 0.082);
+  fork.translate(0.15, 0.0, 0.095);
   fork.computeVertexNormals();
 
   return mergeGeometries(THREE, [main, fork]);
@@ -2109,7 +2227,7 @@ export function createTrailSceneryDressing(THREE, track, options = {}) {
   }
 
   const cfg = resolveSceneryConfig(track, options);
-  const { zMin, zMax, lengthScale, terrainHalfWidth, sceneryStyle, seed } = cfg;
+  const { zMin, zMax, startZ, lengthScale, terrainHalfWidth, sceneryStyle, seed } = cfg;
   const rand = createSeededRandom(seed);
   const sampleZ = buildCurvatureArcZSamp(track, zMin, zMax);
   const maxCorridorX = Math.max(24, terrainHalfWidth - 6);
@@ -2157,16 +2275,16 @@ export function createTrailSceneryDressing(THREE, track, options = {}) {
   const pineConeCount = Number.isFinite(options.pineConeCount)
     ? Math.max(0, Math.floor(options.pineConeCount))
     : Math.min(900, Math.round(280 * undergrowthScale * sceneryStyle.undergrowthDensity));
-  // v45 pure-visual track surface micro-relief counts (strictly zero physics colliders)
+  // Stage 3B pure-visual track surface micro-relief counts (strictly zero physics colliders)
   const surfaceCobbleCount = Number.isFinite(options.surfaceCobbleCount)
     ? Math.max(0, Math.floor(options.surfaceCobbleCount))
-    : Math.min(1800, Math.round(640 * pebbleScale * clamp(0.70 + sceneryStyle.boulderDensity * 0.35, 0.5, 1.8)));
+    : Math.min(2400, Math.round(960 * pebbleScale * clamp(0.70 + sceneryStyle.boulderDensity * 0.35, 0.5, 1.8)));
   const waterBarCount = Number.isFinite(options.waterBarCount)
     ? Math.max(0, Math.floor(options.waterBarCount))
     : Math.min(90, Math.round(28 * lengthScale));
   const surfaceRootletCount = Number.isFinite(options.surfaceRootletCount)
     ? Math.max(0, Math.floor(options.surfaceRootletCount))
-    : Math.min(950, Math.round(320 * undergrowthScale * sceneryStyle.undergrowthDensity));
+    : Math.min(1400, Math.round(540 * undergrowthScale * sceneryStyle.undergrowthDensity));
   // Point 5 mid-slope embankment flora & weathered alpine stones (zero extra shader compiles, strictly visual)
   const midSlopeFloraCount = Number.isFinite(options.midSlopeFloraCount)
     ? Math.max(0, Math.floor(options.midSlopeFloraCount))
@@ -2190,6 +2308,7 @@ export function createTrailSceneryDressing(THREE, track, options = {}) {
   const shadowGroups = {
     trunks: null,
     foliage: null,
+    foliageB: null,
     ferns: null,
     edgeTufts: null,
     midSlopeFlora: null,
@@ -2358,7 +2477,9 @@ export function createTrailSceneryDressing(THREE, track, options = {}) {
   // -------------------------------------------------------------------------
   // 1. Dense Alpine Forest Slopes (2 InstancedMeshes: Trunk + Layered Boughs)
   // -------------------------------------------------------------------------
+  const createFoliageTSL = typeof options.createFoliageTSL === 'function' ? options.createFoliageTSL : null;
   const foliageSunUniform = { value: new THREE.Vector3(0.58, 0.28, 0.76).normalize() };
+  const foliageSunColorUniform = { value: new THREE.Color(1.0, 0.86, 0.66) };
   const ultraSssUniform = { value: 0.0 };
   // Shared GPU wind uniforms for Living World understory & conifer sway (zero per-frame allocs)
   const windUniforms = {
@@ -2366,6 +2487,7 @@ export function createTrailSceneryDressing(THREE, track, options = {}) {
     uWindStrength: { value: 1.0 },
   };
   const windSwayLayers = [];
+  const tslFoliageMats = [];
 
   /**
    * Hooks material.onBeforeCompile to inject GPU-driven traveling alpine wind sway
@@ -2511,8 +2633,9 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     if (needleTex) textures.push(needleTex);
 
     const trunkGeo = buildConiferTrunkGeometry(THREE);
-    const foliageGeo = buildConiferFoliageGeometry(THREE);
-    geometries.push(trunkGeo, foliageGeo);
+    const foliageGeo = buildConiferFoliageGeometry(THREE, 0);
+    const foliageGeoB = buildConiferFoliageGeometry(THREE, 1);
+    geometries.push(trunkGeo, foliageGeo, foliageGeoB);
 
     const trunkMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -2524,15 +2647,30 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       metalness: 0.02,
     });
     if (!sharedBarkTextures.map) trunkMat.color.setHex(0x4b382a);
-    applyWindSway(trunkMat, {
+    const trunkTSL = createFoliageTSL?.(trunkMat, {
       amp: 0.14,
       freq: 1.05,
       heightMin: 1.8,
       heightMax: 9.5,
       isCanopy: true,
-      label: 'conifer-trunk',
-      sss: false,
+      sssEnabled: false,
+      mossStrength: 0.0,
     });
+    const activeTrunkMat = trunkTSL || trunkMat;
+    if (trunkTSL) {
+      tslFoliageMats.push(trunkTSL);
+      materials.push(trunkMat);
+    } else {
+      applyWindSway(trunkMat, {
+        amp: 0.14,
+        freq: 1.05,
+        heightMin: 1.8,
+        heightMax: 9.5,
+        isCanopy: true,
+        label: 'conifer-trunk',
+        sss: false,
+      });
+    }
 
     const foliageMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -2544,75 +2682,114 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       metalness: 0.02,
     });
     if (!needleTex) foliageMat.color.setHex(0x2d4d31);
-    foliageMat.customProgramCacheKey = () => 'alpine-conifer-foliage-v8';
-    foliageMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uSunDir = foliageSunUniform;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          varying vec3 vFoliageWorldNormal;
-          varying float vFoliageLocalHeight;`
-        )
-        .replace(
-          '#include <worldpos_vertex>',
-          `#include <worldpos_vertex>
-          mat3 _foliageNormMat = mat3(modelMatrix);
-          #ifdef USE_INSTANCING
-            _foliageNormMat = _foliageNormMat * mat3(instanceMatrix);
-          #endif
-          vFoliageWorldNormal = normalize(_foliageNormMat * objectNormal);
-          vFoliageLocalHeight = clamp((position.y - 1.6) / 7.8, 0.0, 1.0);`
-        );
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          uniform vec3 uSunDir;
-          varying vec3 vFoliageWorldNormal;
-          varying float vFoliageLocalHeight;`
-        )
-        .replace(
-          '#include <opaque_fragment>',
-          `// v8 Golden Hour Conifer Wrap-Diffuse + Backlit Translucency (live uSunDir)
-          vec3 _ghSunDir = normalize(uSunDir);
-          float _skyWrap = vFoliageWorldNormal.y * 0.5 + 0.5;
-          float _sunWrap = clamp(dot(vFoliageWorldNormal, _ghSunDir) * 0.5 + 0.5, 0.0, 1.0);
-          float _crownTip = smoothstep(0.28, 0.96, vFoliageLocalHeight);
-          vec3 _coolShadow = diffuseColor.rgb * vec3(0.045, 0.075, 0.095) * (0.55 + 0.45 * _skyWrap);
-          outgoingLight = max(outgoingLight, _coolShadow);
-          outgoingLight += diffuseColor.rgb * vec3(0.11, 0.085, 0.028) * pow(_sunWrap, 1.6) * (0.35 + 0.65 * _crownTip);
-          #include <opaque_fragment>`
-        );
-    };
-    applyWindSway(foliageMat, {
+    const foliageTSL = createFoliageTSL?.(foliageMat, {
       amp: 0.14,
       freq: 1.05,
       heightMin: 1.8,
-      heightMax: 9.5,
+      heightMax: 10.6,
       isCanopy: true,
-      label: 'conifer-foliage',
+      sssEnabled: true,
+      sssStrength: 0.42,
+      sssColor: [0.72, 0.80, 0.22],
+      mossStrength: 0.28,
+      mossColor: [0.44, 0.56, 0.22],
+      localHeightSpan: 9.2,
+      localHeightOffset: 1.6,
     });
+    const activeFoliageMat = foliageTSL || foliageMat;
+    if (foliageTSL) {
+      tslFoliageMats.push(foliageTSL);
+      materials.push(foliageMat);
+    } else {
+      foliageMat.customProgramCacheKey = () => 'alpine-conifer-foliage-v8';
+      foliageMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uSunDir = foliageSunUniform;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            varying vec3 vFoliageWorldNormal;
+            varying float vFoliageLocalHeight;`
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+            mat3 _foliageNormMat = mat3(modelMatrix);
+            #ifdef USE_INSTANCING
+              _foliageNormMat = _foliageNormMat * mat3(instanceMatrix);
+            #endif
+            vFoliageWorldNormal = normalize(_foliageNormMat * objectNormal);
+            vFoliageLocalHeight = clamp((position.y - 1.6) / 7.8, 0.0, 1.0);`
+          );
 
-    materials.push(trunkMat, foliageMat);
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform vec3 uSunDir;
+            varying vec3 vFoliageWorldNormal;
+            varying float vFoliageLocalHeight;`
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `// v8 Golden Hour Conifer Wrap-Diffuse + Backlit Translucency (live uSunDir)
+            vec3 _ghSunDir = normalize(uSunDir);
+            float _skyWrap = vFoliageWorldNormal.y * 0.5 + 0.5;
+            float _sunWrap = clamp(dot(vFoliageWorldNormal, _ghSunDir) * 0.5 + 0.5, 0.0, 1.0);
+            float _crownTip = smoothstep(0.28, 0.96, vFoliageLocalHeight);
+            vec3 _coolShadow = diffuseColor.rgb * vec3(0.045, 0.075, 0.095) * (0.55 + 0.45 * _skyWrap);
+            outgoingLight = max(outgoingLight, _coolShadow);
+            outgoingLight += diffuseColor.rgb * vec3(0.11, 0.085, 0.028) * pow(_sunWrap, 1.6) * (0.35 + 0.65 * _crownTip);
+            #include <opaque_fragment>`
+          );
+      };
+      applyWindSway(foliageMat, {
+        amp: 0.14,
+        freq: 1.05,
+        heightMin: 1.8,
+        heightMax: 9.5,
+        isCanopy: true,
+        label: 'conifer-foliage',
+      });
+    }
 
-    const trunkLayer = createChunkedInstancedLayer(trunkGeo, trunkMat, {
+    materials.push(activeTrunkMat, activeFoliageMat);
+
+    const trunkLayer = createChunkedInstancedLayer(trunkGeo, activeTrunkMat, {
       name: 'AlpineForestTrunks',
       hasColor: true,
       castShadow: castShadows,
       receiveShadow: receiveShadows,
       spherePad: 0.45,
     });
-    const foliageLayer = createChunkedInstancedLayer(foliageGeo, foliageMat, {
+    const foliageLayer = createChunkedInstancedLayer(foliageGeo, activeFoliageMat, {
       name: 'AlpineForestFoliage',
       hasColor: true,
       castShadow: castShadows,
       receiveShadow: receiveShadows,
       spherePad: 0.45,
     });
+    const foliageLayerB = createChunkedInstancedLayer(foliageGeoB, activeFoliageMat, {
+      name: 'AlpineForestFoliageRugged',
+      hasColor: true,
+      castShadow: castShadows,
+      receiveShadow: receiveShadows,
+      spherePad: 0.45,
+    });
 
-    const treePalettes = [0xffffff, 0xb9d4cc, 0xdde0a8, 0xd8ebd4, 0xc4d8d2, 0xeef7ef, 0xdfefe1, 0xcbe3d2];
+    // Rich natural alpine conifer palette: deep blue-spruce, shaded pine, classic spruce, sunlit olive young growth
+    const treePalettes = [
+      0x74968e, // cool blue-spruce
+      0x809d86, // deep alpine pine
+      0x90ae86, // rich forest spruce
+      0xa6bf8e, // mid sunlit spruce
+      0xbed096, // warm olive-green young spruce
+      0xd0d898, // golden-lit meadow edge spruce
+      0x7a968c, // slate-green shadow spruce
+      0x9eb898, // misty valley spruce
+      0xb2c4a0, // sage-tinted alpine conifer
+      0xdce4b8, // bright warm sunlit spire
+    ];
 
     const sceneryObstacles = [];
     const treeOuterOffset = clamp(terrainHalfWidth * 0.50, 40.0, 56.0);
@@ -2624,21 +2801,36 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       if (!pos) continue;
       const { x, y, z, dist } = pos;
 
-      // Slight height boost further back on ridges for fuller skyline layering
-      const s = randRange(rand, 0.65, 1.45);
-      const sx = s * randRange(rand, 0.85, 1.30);
-      const sy = s * randRange(rand, 0.85, 1.35);
-      const sz = s * randRange(rand, 0.85, 1.30);
+      // Varied natural tree proportions: mix of tall slender spires & broader rugged spruces
+      const s = randRange(rand, 0.62, 1.48);
+      const shapeRoll = rand();
+      let sx, sy, sz;
+      if (shapeRoll < 0.36) {
+        // Tall slender alpine spire
+        sx = s * randRange(rand, 0.76, 1.02);
+        sy = s * randRange(rand, 1.08, 1.42);
+        sz = s * randRange(rand, 0.76, 1.02);
+      } else if (shapeRoll < 0.70) {
+        // Broader rugged spruce
+        sx = s * randRange(rand, 0.96, 1.32);
+        sy = s * randRange(rand, 0.84, 1.12);
+        sz = s * randRange(rand, 0.96, 1.32);
+      } else {
+        // Balanced conifer
+        sx = s * randRange(rand, 0.86, 1.18);
+        sy = s * randRange(rand, 0.92, 1.26);
+        sz = s * randRange(rand, 0.86, 1.18);
+      }
 
       const yaw = rand() * Math.PI * 2;
-      const leanX = randRange(rand, -0.055, 0.055);
-      const leanZ = randRange(rand, -0.055, 0.055);
-
-      // Slope-adaptive vertical embedding so zero trees float on steep switchback embankments
+      // Slope-adaptive vertical embedding + natural slight phototropic lean
       sampleTerrainNormal(track, x, z, y, terrainNormal);
+      const leanX = randRange(rand, -0.082, 0.082) + terrainNormal.z * 0.04;
+      const leanZ = randRange(rand, -0.082, 0.082) - terrainNormal.x * 0.04;
+
       const slopeSin = Math.sqrt(Math.max(0, 1 - terrainNormal.y * terrainNormal.y));
       const trunkRadius = Math.max(sx, sz) * 0.5;
-      const sink = 0.45 + trunkRadius * clamp(slopeSin, 0, 0.45);
+      const sink = 0.48 + trunkRadius * clamp(slopeSin, 0, 0.48);
       dummy.position.set(x, y - sink, z);
       dummy.rotation.set(leanX, yaw, leanZ);
       dummy.scale.set(sx, sy, sz);
@@ -2668,20 +2860,25 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       });
 
       // Bark color subtle variation
-      const barkTint = randRange(rand, 0.82, 1.12);
-      color.setRGB(barkTint, barkTint * 0.97, barkTint * 0.93);
+      const barkTint = randRange(rand, 0.78, 1.14);
+      color.setRGB(barkTint, barkTint * 0.96, barkTint * 0.91);
       trunkLayer.add(dummy.matrix, color);
 
-      // Natural sunlit evergreen variation (prevent dark near-black instances)
+      // Rich natural alpine foliage variation across neighboring trees
       const baseHex = treePalettes[Math.floor(rand() * treePalettes.length)];
       color.setHex(baseHex);
-      color.offsetHSL(randRange(rand, -0.025, 0.025), randRange(rand, -0.05, 0.05), randRange(rand, -0.02, 0.08));
-      foliageLayer.add(dummy.matrix, color);
+      color.offsetHSL(randRange(rand, -0.035, 0.035), randRange(rand, -0.07, 0.08), randRange(rand, -0.05, 0.07));
+      if (rand() < 0.48) {
+        foliageLayerB.add(dummy.matrix, color);
+      } else {
+        foliageLayer.add(dummy.matrix, color);
+      }
       placedTrees++;
     }
 
     shadowGroups.trunks = trunkLayer.finalize();
     shadowGroups.foliage = foliageLayer.finalize();
+    shadowGroups.foliageB = foliageLayerB.finalize();
 
     if (typeof track?.registerObstacles === 'function' && sceneryObstacles.length > 0) {
       track.registerObstacles(sceneryObstacles);
@@ -2704,18 +2901,38 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       vertexColors: true,
       alphaTest: sharedGrassTex ? 0.35 : 0,
       side: THREE.DoubleSide,
-      roughness: 0.90,
+      roughness: 0.84,
       metalness: 0.0,
     });
     if (!sharedGrassTex) sharedGrassMat.color.setHex(0x5f7d47);
-    applyWindSway(sharedGrassMat, {
+    const grassTSL = createFoliageTSL?.(sharedGrassMat, {
       amp: 0.095,
       freq: 2.35,
       heightMin: 0.03,
       heightMax: 0.45,
       isCanopy: false,
-      label: 'meadow-grass-ferns',
+      sssEnabled: true,
+      sssStrength: 0.38,
+      sssColor: [0.76, 0.78, 0.22],
+      mossStrength: 0.24,
+      mossColor: [0.46, 0.56, 0.22],
+      localHeightSpan: 0.68,
+      localHeightOffset: 0.0,
     });
+    if (grassTSL) {
+      tslFoliageMats.push(grassTSL);
+      materials.push(sharedGrassMat);
+      sharedGrassMat = grassTSL;
+    } else {
+      applyWindSway(sharedGrassMat, {
+        amp: 0.095,
+        freq: 2.35,
+        heightMin: 0.03,
+        heightMax: 0.45,
+        isCanopy: false,
+        label: 'meadow-grass-ferns',
+      });
+    }
     materials.push(sharedGrassMat);
   }
 
@@ -2733,15 +2950,33 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
 
     let attempts = 0;
     const maxAttempts = grassFernCount * 2;
+    let preferredFernSide = 1;
     while (placedFerns < grassFernCount && attempts < maxAttempts) {
       attempts++;
       // Strict tape clearance: keep grass/fern cluster anchor >= 0.48m outside tape (COURSE_TAPE_EDGE_OFFSET = 0.42)
+      // v53.1: Slightly tighter band (0.85..7.6m) concentrates ferns on visible embankments
       const anchor = sampleTrackSidePositionRelative(
-        track, rand, zMin, zMax, 0.85, 9.6, 0.48, sampleZ, maxCorridorX
+        track, rand, zMin, zMax, 0.85, 7.6, 0.48, sampleZ, maxCorridorX
       );
       if (!anchor) continue;
 
-      const clusterSize = Math.min(grassFernCount - placedFerns, Math.floor(randRange(rand, 2, 4))); // 2-3 tufts
+      // Bias balanced left/right embankment fern coverage so neither bank looks stripped
+      if ((anchor.side || preferredFernSide) !== preferredFernSide && rand() < 0.55) {
+        const cosY = Math.cos(anchor.center.yaw);
+        const sinY = Math.sin(anchor.center.yaw);
+        const mirrorDist = anchor.dist;
+        const candX = anchor.center.cx + preferredFernSide * mirrorDist * cosY;
+        const candZ = anchor.z + ((anchor.side || -preferredFernSide) - preferredFernSide) * mirrorDist * sinY;
+        if (Math.abs(candX) <= maxCorridorX && isClearOfNeighboringTrail(track, candX, candZ, 0.48 * 0.72)) {
+          anchor.x = candX;
+          anchor.z = candZ;
+          anchor.y = safeGetTerrainHeight(track, candX, candZ, anchor.center.cy);
+          anchor.side = preferredFernSide;
+        }
+      }
+      preferredFernSide = -preferredFernSide;
+
+      const clusterSize = Math.min(grassFernCount - placedFerns, Math.floor(randRange(rand, 3, 5))); // 3-4 tufts
       const clusterIsGolden = rand() < 0.36;
       const anchorYaw = rand() * Math.PI * 2;
 
@@ -2780,16 +3015,27 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
           }
         }
 
-        const s = randRange(rand, 0.62, 1.48);
+        sampleTerrainNormal(track, tx, tz, ty, terrainNormal);
+        const ny = clamp(terrainNormal.y, 0.0, 1.0);
+        const slopeSin = Math.sqrt(Math.max(0.0, 1.0 - ny * ny));
+        // Sheer bare-rock slate cliffs (>51 deg): shrink & tuck ferns into crevices
+        const cliffScale = ny < 0.62 ? clamp(ny / 0.62, 0.45, 0.68) : 1.0;
+
+        const s = randRange(rand, 0.62, 1.48) * cliffScale;
         const fx = s * randRange(rand, 0.84, 1.22);
         const fy = s * randRange(rand, 0.58, 1.38);
         const fz = s * randRange(rand, 0.84, 1.22);
         const yaw = rand() * Math.PI * 2;
 
-        sampleTerrainNormal(track, tx, tz, ty, terrainNormal);
-        const fernSink = 0.10 + clamp((1.0 - terrainNormal.y) * 0.65, 0.0, 0.28);
+        const plantRadius = 0.48 * Math.max(fx, fz);
+        const slerpWeight = clamp(0.60 + slopeSin * 0.20, 0.60, 0.78);
+        const geoDrop = (plantRadius * slopeSin) / Math.max(ny, 0.45);
+        const baseBurial = clamp(0.14 + plantRadius * slopeSin * 0.28, 0.14, 0.24);
+        const extraSlopeSink = slopeSin * 0.09;
+        const fernSink = baseBurial + extraSlopeSink + clamp(geoDrop * (1.0 - slerpWeight), 0.0, 0.36);
+
         alignQuat.setFromUnitVectors(worldUp, terrainNormal);
-        tiltQuat.identity().slerp(alignQuat, 0.35);
+        tiltQuat.identity().slerp(alignQuat, slerpWeight);
 
         dummy.position.set(tx, ty - fernSink, tz);
         dummy.rotation.set(randRange(rand, -0.09, 0.09), yaw, randRange(rand, -0.09, 0.09));
@@ -2797,37 +3043,44 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         dummy.scale.set(fx, fy, fz);
         dummy.updateMatrix();
 
-        // Blend dry golden-straw meadow tufts with olive/spruce alpine ferns
-        const toneRoll = clusterIsGolden ? rand() * 0.65 : rand();
-        if (toneRoll < 0.36) {
-          // Dry golden-straw meadow tuft
-          color.setRGB(
-            randRange(rand, 1.26, 1.48),
-            randRange(rand, 1.12, 1.30),
-            randRange(rand, 0.62, 0.78)
-          );
-        } else if (toneRoll < 0.62) {
-          // Warm yellow-olive transitional alpine grass
+        // Harmonized Stage 2B alpine undergrowth: autumn russet/amber, warm olive-moss, deep fern emerald
+        const toneRoll = clusterIsGolden ? rand() * 0.58 : rand();
+        if (toneRoll < 0.24) {
+          // Autumn-touched russet / amber fern tip
           color.setRGB(
             randRange(rand, 1.06, 1.24),
-            randRange(rand, 1.04, 1.20),
-            randRange(rand, 0.74, 0.88)
+            randRange(rand, 0.76, 0.90),
+            randRange(rand, 0.40, 0.52)
+          );
+        } else if (toneRoll < 0.50) {
+          // Warm olive-moss alpine grass
+          color.setRGB(
+            randRange(rand, 0.84, 1.00),
+            randRange(rand, 0.86, 1.00),
+            randRange(rand, 0.48, 0.60)
+          );
+        } else if (toneRoll < 0.80) {
+          // Rich forest-fern emerald
+          color.setRGB(
+            randRange(rand, 0.62, 0.78),
+            randRange(rand, 0.74, 0.90),
+            randRange(rand, 0.46, 0.58)
           );
         } else {
-          // Olive / spruce alpine fern
+          // Deep shaded undergrowth moss (grounds into dark slate bank)
           color.setRGB(
-            randRange(rand, 0.86, 1.06),
-            randRange(rand, 0.90, 1.08),
-            randRange(rand, 0.78, 0.96)
+            randRange(rand, 0.48, 0.62),
+            randRange(rand, 0.58, 0.72),
+            randRange(rand, 0.36, 0.46)
           );
         }
-        // Desaturate ~12% toward muted alpine moss/heather to integrate into shadowed soil
+        // Subtle warm-neutral desaturation (~10%) with blue suppression to remove slate-bank blue-green cast
         const fLuma = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
-        const fDesat = 0.12;
+        const fDesat = 0.10;
         color.setRGB(
-          (color.r + (fLuma - color.r) * fDesat) * 0.96,
-          (color.g + (fLuma - color.g) * fDesat) * 0.92,
-          (color.b + (fLuma - color.b) * fDesat) * 0.96
+          (color.r + (fLuma - color.r) * fDesat) * 0.98,
+          (color.g + (fLuma - color.g) * fDesat) * 0.97,
+          (color.b + (fLuma - color.b) * fDesat) * 0.88
         );
         grassLayer.add(dummy.matrix, color);
         placedFerns++;
@@ -2857,13 +3110,28 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
 
     let attempts = 0;
     const maxAttempts = edgeTuftCount * 2;
+    let preferredTuftSide = 1;
     while (placedEdgeTufts < edgeTuftCount && attempts < maxAttempts) {
       attempts++;
-      // Hug the dirt-to-grass shoulder lip right outside the rideable rut (0.25..1.05m past halfWidth)
+      // v53.1: Bridge shoulder lip to midSlopeFlora inner edge (0.25..1.45m past halfWidth)
       const anchor = sampleTrackSidePositionRelative(
-        track, rand, zMin, zMax, 0.25, 1.05, null, sampleZ, maxCorridorX
+        track, rand, zMin, zMax, 0.25, 1.45, null, sampleZ, maxCorridorX
       );
       if (!anchor) continue;
+
+      if ((anchor.side || preferredTuftSide) !== preferredTuftSide && rand() < 0.55) {
+        const mirrorCos = Math.cos(anchor.center.yaw);
+        const mirrorSin = Math.sin(anchor.center.yaw);
+        const candX = anchor.center.cx + preferredTuftSide * anchor.dist * mirrorCos;
+        const candZ = anchor.z + ((anchor.side || -preferredTuftSide) - preferredTuftSide) * anchor.dist * mirrorSin;
+        if (Math.abs(candX) <= maxCorridorX) {
+          anchor.x = candX;
+          anchor.z = candZ;
+          anchor.y = safeGetTerrainHeight(track, candX, candZ, anchor.center.cy);
+          anchor.side = preferredTuftSide;
+        }
+      }
+      preferredTuftSide = -preferredTuftSide;
 
       const clusterSize = Math.min(edgeTuftCount - placedEdgeTufts, Math.floor(randRange(rand, 2, 4)));
       const clusterGolden = rand() < 0.38;
@@ -2890,16 +3158,26 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
           ty = safeGetTerrainHeight(track, tx, tz, anchor.y);
         }
 
-        const s = randRange(rand, 0.68, 1.28);
+        sampleTerrainNormal(track, tx, tz, ty, terrainNormal);
+        const ny = clamp(terrainNormal.y, 0.0, 1.0);
+        const slopeSin = Math.sqrt(Math.max(0.0, 1.0 - ny * ny));
+        const cliffScale = ny < 0.56 ? clamp(ny / 0.56, 0.52, 0.78) : 1.0;
+
+        const s = randRange(rand, 0.68, 1.28) * cliffScale;
         const fx = s * randRange(rand, 0.88, 1.26);
         const fy = s * randRange(rand, 0.62, 1.18);
         const fz = s * randRange(rand, 0.88, 1.26);
         const yaw = rand() * Math.PI * 2;
 
-        sampleTerrainNormal(track, tx, tz, ty, terrainNormal);
-        const slopeSink = 0.06 + randRange(rand, 0.0, 0.04) + clamp((1.0 - terrainNormal.y) * 0.45, 0.0, 0.16);
+        const plantRadius = 0.28 * Math.max(fx, fz);
+        const slerpWeight = clamp(0.70 + slopeSin * 0.12, 0.70, 0.82);
+        const geoDrop = (plantRadius * slopeSin) / Math.max(ny, 0.45);
+        const baseBurial = clamp(0.10 + plantRadius * slopeSin * 0.28, 0.10, 0.18);
+        const extraSlopeSink = slopeSin * 0.06;
+        const slopeSink = baseBurial + extraSlopeSink + clamp(geoDrop * (1.0 - slerpWeight), 0.0, 0.24);
+
         alignQuat.setFromUnitVectors(worldUp, terrainNormal);
-        tiltQuat.identity().slerp(alignQuat, 0.78);
+        tiltQuat.identity().slerp(alignQuat, slerpWeight);
         // Subtle inward lean toward the dirt track so tufts spill organically over the shoulder lip
         const inwardLean = sideSign * randRange(rand, 0.16, 0.30);
         leanQuat.setFromAxisAngle(leanAxis, inwardLean);
@@ -2910,34 +3188,34 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         dummy.scale.set(fx, fy, fz);
         dummy.updateMatrix();
 
-        const toneRoll = clusterGolden ? rand() * 0.62 : rand();
-        if (toneRoll < 0.35) {
-          // Sun-bleached golden-straw edge grass
+        const toneRoll = clusterGolden ? rand() * 0.60 : rand();
+        if (toneRoll < 0.30) {
+          // Sun-dried amber-straw edge grass
           color.setRGB(
-            randRange(rand, 1.18, 1.40),
-            randRange(rand, 1.04, 1.24),
-            randRange(rand, 0.58, 0.74)
+            randRange(rand, 1.04, 1.22),
+            randRange(rand, 0.82, 0.96),
+            randRange(rand, 0.42, 0.54)
           );
         } else if (toneRoll < 0.66) {
           // Warm dusty olive shoulder grass
           color.setRGB(
-            randRange(rand, 0.98, 1.16),
-            randRange(rand, 0.98, 1.14),
-            randRange(rand, 0.68, 0.82)
+            randRange(rand, 0.82, 0.98),
+            randRange(rand, 0.84, 0.98),
+            randRange(rand, 0.48, 0.60)
           );
         } else {
-          // Rich damp alpine fern fringe
+          // Deep damp alpine fern fringe
           color.setRGB(
-            randRange(rand, 0.78, 0.98),
-            randRange(rand, 0.86, 1.04),
-            randRange(rand, 0.70, 0.88)
+            randRange(rand, 0.58, 0.74),
+            randRange(rand, 0.70, 0.84),
+            randRange(rand, 0.44, 0.54)
           );
         }
         const tLuma = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
         color.setRGB(
-          (color.r + (tLuma - color.r) * 0.12) * 0.94,
-          (color.g + (tLuma - color.g) * 0.12) * 0.91,
-          (color.b + (tLuma - color.b) * 0.12) * 0.94
+          (color.r + (tLuma - color.r) * 0.10) * 0.97,
+          (color.g + (tLuma - color.g) * 0.10) * 0.96,
+          (color.b + (tLuma - color.b) * 0.10) * 0.87
         );
         edgeTuftLayer.add(dummy.matrix, color);
         placedEdgeTufts++;
@@ -2963,24 +3241,44 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       vertexColors: true,
       alphaTest: bushTex ? 0.35 : 0,
       side: THREE.DoubleSide,
-      roughness: 0.88,
+      roughness: 0.84,
       metalness: 0.01,
     });
     if (!bushTex) bushMat.color.setHex(0x4a6839);
-    applyWindSway(bushMat, {
+    const bushTSL = createFoliageTSL?.(bushMat, {
       amp: 0.075,
       freq: 1.85,
       heightMin: 0.06,
       heightMax: 0.75,
       isCanopy: false,
-      label: 'heather-bushes',
+      sssEnabled: true,
+      sssStrength: 0.30,
+      sssColor: [0.74, 0.76, 0.24],
+      mossStrength: 0.20,
+      mossColor: [0.46, 0.55, 0.22],
+      localHeightSpan: 0.82,
+      localHeightOffset: 0.0,
     });
-    materials.push(bushMat);
+    const activeBushMat = bushTSL || bushMat;
+    if (bushTSL) {
+      tslFoliageMats.push(bushTSL);
+      materials.push(bushMat);
+    } else {
+      applyWindSway(bushMat, {
+        amp: 0.075,
+        freq: 1.85,
+        heightMin: 0.06,
+        heightMax: 0.75,
+        isCanopy: false,
+        label: 'heather-bushes',
+      });
+    }
+    materials.push(activeBushMat);
 
-    const bushLayer = createChunkedInstancedLayer(bushGeo, bushMat, {
+    const bushLayer = createChunkedInstancedLayer(bushGeo, activeBushMat, {
       name: 'AlpineHeatherBushes',
       hasColor: true,
-      castShadow: castShadows,
+      castShadow: false,
       receiveShadow: receiveShadows,
       spherePad: 0.45,
     });
@@ -2992,16 +3290,26 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       );
       if (!pos) continue;
       const { x, y, z } = pos;
+      sampleTerrainNormal(track, x, z, y, terrainNormal);
+      const ny = clamp(terrainNormal.y, 0.0, 1.0);
+      // Skip large heather bushes on sheer bare-rock slate cliffs (>51 deg)
+      if (ny < 0.62) continue;
+
+      const slopeSin = Math.sqrt(Math.max(0.0, 1.0 - ny * ny));
       const s = randRange(rand, 0.78, 1.38);
       const sx = s * randRange(rand, 0.92, 1.18);
       const sy = s * randRange(rand, 0.84, 1.14);
       const sz = s * randRange(rand, 0.92, 1.18);
       const yaw = rand() * Math.PI * 2;
 
-      sampleTerrainNormal(track, x, z, y, terrainNormal);
-      const bushSink = 0.10 + clamp((1.0 - terrainNormal.y) * 0.65, 0.0, 0.28);
+      const plantRadius = 0.82 * Math.max(sx, sz);
+      const slerpWeight = clamp(0.55 + slopeSin * 0.18, 0.55, 0.70);
+      const geoDrop = (plantRadius * slopeSin) / Math.max(ny, 0.45);
+      const baseBurial = clamp(0.10 + plantRadius * slopeSin * 0.18, 0.10, 0.18);
+      const bushSink = baseBurial + clamp(geoDrop * (1.0 - slerpWeight), 0.0, 0.42);
+
       alignQuat.setFromUnitVectors(worldUp, terrainNormal);
-      tiltQuat.identity().slerp(alignQuat, 0.35);
+      tiltQuat.identity().slerp(alignQuat, slerpWeight);
 
       dummy.position.set(x, y - bushSink, z);
       dummy.rotation.set(randRange(rand, -0.06, 0.06), yaw, randRange(rand, -0.06, 0.06));
@@ -3019,15 +3327,36 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         yaw,
       });
 
-      // Gentle brightness variation desaturated ~12% toward natural alpine moss/heather
-      const bTint = randRange(rand, 0.88, 1.08);
-      color.setRGB(bTint, bTint * randRange(rand, 0.94, 1.02), bTint * randRange(rand, 0.96, 1.04));
+      // Muted alpine heather / bilberry / warm olive-moss shrub variation
+      const bushRoll = rand();
+      if (bushRoll < 0.42) {
+        // Warm olive-moss alpine shrub
+        color.setRGB(
+          randRange(rand, 0.78, 0.94),
+          randRange(rand, 0.80, 0.96),
+          randRange(rand, 0.52, 0.66)
+        );
+      } else if (bushRoll < 0.74) {
+        // Deep forest-fern / bilberry shrub
+        color.setRGB(
+          randRange(rand, 0.62, 0.78),
+          randRange(rand, 0.70, 0.84),
+          randRange(rand, 0.50, 0.62)
+        );
+      } else {
+        // Russet-warmed dusty heather shrub
+        color.setRGB(
+          randRange(rand, 0.86, 1.00),
+          randRange(rand, 0.74, 0.86),
+          randRange(rand, 0.56, 0.68)
+        );
+      }
       const bLuma = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
-      const bDesat = 0.12;
+      const bDesat = 0.10;
       color.setRGB(
-        (color.r + (bLuma - color.r) * bDesat) * 0.96,
-        (color.g + (bLuma - color.g) * bDesat) * 0.91,
-        (color.b + (bLuma - color.b) * bDesat) * 0.96
+        (color.r + (bLuma - color.r) * bDesat) * 0.97,
+        (color.g + (bLuma - color.g) * bDesat) * 0.95,
+        (color.b + (bLuma - color.b) * bDesat) * 0.89
       );
       bushLayer.add(dummy.matrix, color);
       placedBushes++;
@@ -3683,14 +4012,21 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       receiveShadow: receiveShadows,
     });
 
-    const zStartSafe = zMin + 2.0;
+    const zStartSafe = Math.max(zMin + 2.0, startZ + 4.0);
     const zEndSafe = Math.max(zStartSafe + 1.0, zMax - 2.0);
+    const introCobbleTarget = Math.min(Math.floor(surfaceCobbleCount * 0.10), 85);
+    const zIntroEnd = Math.min(zEndSafe, zStartSafe + 28.0);
     for (let i = 0; i < surfaceCobbleCount; i++) {
-      const z = sampleZ ? clamp(sampleZ(rand), zStartSafe, zEndSafe) : randRange(rand, zStartSafe, zEndSafe);
+      const z = i < introCobbleTarget
+        ? randRange(rand, zStartSafe, zIntroEnd)
+        : (sampleZ ? clamp(sampleZ(rand), zStartSafe, zEndSafe) : randRange(rand, zStartSafe, zEndSafe));
       const center = safeGetTrackCenter(track, z);
       const side = rand() < 0.5 ? -1 : 1;
-      // Inner edge of the tire rut: 0.55..0.95 * halfWidth
-      const dist = center.halfWidth * randRange(rand, 0.55, 0.95);
+      // Stage 3B: ~22% flatter mid-trail embedded cobbles + ~78% tire-rut shoulder cobbles
+      const isMidTrail = rand() < 0.22;
+      const dist = isMidTrail
+        ? center.halfWidth * randRange(rand, 0.18, 0.52)
+        : center.halfWidth * randRange(rand, 0.50, 0.96);
       const cosY = Math.cos(center.yaw);
       const sinY = Math.sin(center.yaw);
       const x = center.cx + side * dist * cosY;
@@ -3701,31 +4037,30 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       alignQuat.setFromUnitVectors(worldUp, terrainNormal);
       yawQuat.setFromAxisAngle(worldUp, rand() * Math.PI * 2);
 
-      const s = randRange(rand, 0.72, 1.38);
+      const s = isMidTrail ? randRange(rand, 0.68, 1.18) : randRange(rand, 0.76, 1.42);
       const slopeSin = Math.sqrt(Math.max(0, 1 - terrainNormal.y * terrainNormal.y));
-      // Geometry already embeds ~65% below y=0; tiny extra sink keeps steep slopes gap-free
-      const extraSink = 0.004 + slopeSin * 0.008;
+      const extraSink = (isMidTrail ? 0.006 : 0.003) + slopeSin * 0.008;
 
       dummy.position.set(x, y - extraSink, wz);
       dummy.quaternion.copy(alignQuat).multiply(yawQuat);
       dummy.scale.set(
-        s * randRange(rand, 0.85, 1.28),
-        s * randRange(rand, 0.76, 1.06),
-        s * randRange(rand, 0.85, 1.26)
+        s * randRange(rand, 0.88, 1.32),
+        s * (isMidTrail ? randRange(rand, 0.64, 0.88) : randRange(rand, 0.76, 1.04)),
+        s * randRange(rand, 0.86, 1.28)
       );
       dummy.updateMatrix();
 
-      // Earthy damp granite & dirt-dusted ochre/taupe tones harmonized with the track dirt
+      // Stage 3B: Crisper alpine granite, warm ochre-dusted cobble & cool slate mineral tones
       const pick = rand();
-      if (pick < 0.48) {
-        const b = randRange(rand, 0.34, 0.49);
-        color.setRGB(b * 1.12, b * 0.94, b * 0.76);
-      } else if (pick < 0.82) {
-        const b = randRange(rand, 0.36, 0.52);
-        color.setRGB(b * 1.04, b * 0.99, b * 0.92);
+      if (pick < 0.44) {
+        const b = randRange(rand, 0.46, 0.64);
+        color.setRGB(b * 1.02, b * 1.00, b * 0.96);
+      } else if (pick < 0.78) {
+        const b = randRange(rand, 0.40, 0.56);
+        color.setRGB(b * 1.12, b * 0.96, b * 0.80);
       } else {
-        const b = randRange(rand, 0.24, 0.36);
-        color.setRGB(b * 0.98, b * 0.96, b * 0.95);
+        const b = randRange(rand, 0.30, 0.44);
+        color.setRGB(b * 0.92, b * 0.96, b * 1.04);
       }
       cobbleLayer.add(dummy.matrix, color);
       placedSurfaceCobbles++;
@@ -3742,14 +4077,14 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     geometries.push(waterBarGeo);
 
     const waterBarMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0x6b5038,
       vertexColors: true,
       map: sharedBarkTextures.map || null,
       normalMap: sharedBarkTextures.normalMap || null,
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: sharedBarkTextures.roughnessMap || null,
-      roughness: 0.92,
-      metalness: 0.08,
+      roughness: 0.94,
+      metalness: 0.02,
     });
     materials.push(waterBarMat);
 
@@ -3760,7 +4095,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       receiveShadow: receiveShadows,
     });
 
-    const zStartBar = zMin + 14.0;
+    const zStartBar = zMin + 38.0;
     const zEndBar = zMax - 18.0;
     const minSpacing = Math.max(16.0, (zEndBar - zStartBar) / Math.max(1, waterBarCount * 1.4));
     let lastBarZ = -Infinity;
@@ -3805,8 +4140,8 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         const yC = safeGetTerrainHeight(track, x, z, center.cy);
         const yA = safeGetTerrainHeight(track, x - dx, z - dz, yC);
         const yB = safeGetTerrainHeight(track, x + dx, z + dz, yC);
-        // Seat firmly to the lower of center or average end height so neither staked end floats
-        const groundedY = Math.min(yC, (yA + yB) * 0.5) - 0.002;
+        // v53.2: Seat flush above center dirt crown so timber drainage log reads continuously without z-clipping into grey scraps
+        const groundedY = Math.max(yC, (yA + yB) * 0.5) + 0.012;
 
         sampleTerrainNormal(track, x, z, yC, terrainNormal);
         alignQuat.setFromUnitVectors(worldUp, terrainNormal);
@@ -3817,9 +4152,9 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         dummy.scale.set(sx, sy, sz);
         dummy.updateMatrix();
 
-        // Weathered silvery-taupe to warm cedar-umber variation
-        const tint = randRange(rand, 0.82, 1.08);
-        color.setRGB(tint * 1.03, tint * 0.98, tint * 0.91);
+        // v53.2: Warm damp alpine cedar-umber variation (never silvery grey)
+        const tint = randRange(rand, 0.72, 0.94);
+        color.setRGB(tint * 1.04, tint * 0.88, tint * 0.72);
         waterBarLayer.add(dummy.matrix, color);
 
         lastBarZ = z;
@@ -3839,12 +4174,12 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     geometries.push(rootletGeo);
 
     const rootletMat = new THREE.MeshStandardMaterial({
-      color: 0xd0b99e,
+      color: 0xf2ece2,
       map: sharedBarkTextures.map || null,
       normalMap: sharedBarkTextures.normalMap || null,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: sharedBarkTextures.roughnessMap || null,
-      roughness: 0.93,
+      roughness: 0.91,
       metalness: 0.0,
     });
     materials.push(rootletMat);
@@ -3856,22 +4191,26 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       receiveShadow: receiveShadows,
     });
 
-    const zStartRoot = zMin + 4.0;
+    const zStartRoot = Math.max(zMin + 4.0, startZ + 4.0);
     const zEndRoot = Math.max(zStartRoot + 1.0, zMax - 4.0);
+    const introRootTarget = Math.min(Math.floor(surfaceRootletCount * 0.12), 56);
+    const zIntroRootEnd = Math.min(zEndRoot, zStartRoot + 28.0);
     let rootAttempts = 0;
     const maxRootAttempts = surfaceRootletCount * 2;
     while (placedSurfaceRootlets < surfaceRootletCount && rootAttempts < maxRootAttempts) {
       rootAttempts++;
-      const baseZ = sampleZ ? clamp(sampleZ(rand), zStartRoot, zEndRoot) : randRange(rand, zStartRoot, zEndRoot);
+      const baseZ = placedSurfaceRootlets < introRootTarget
+        ? randRange(rand, zStartRoot, zIntroRootEnd)
+        : (sampleZ ? clamp(sampleZ(rand), zStartRoot, zEndRoot) : randRange(rand, zStartRoot, zEndRoot));
       const baseCenter = safeGetTrackCenter(track, baseZ);
       const side = rand() < 0.5 ? -1 : 1;
 
-      // Place organic clusters of 1..3 fine gnarled root tendrils reaching from the forest edge
+      // Place organic clusters of 1..3 gnarled root tendrils reaching across the rut margin
       const clusterSize = Math.min(surfaceRootletCount - placedSurfaceRootlets, Math.floor(randRange(rand, 1, 4)));
       for (let c = 0; c < clusterSize; c++) {
         const z = clamp(baseZ + (c > 0 ? randRange(rand, -0.85, 0.85) : 0), zStartRoot, zEndRoot);
         const center = c === 0 ? baseCenter : safeGetTrackCenter(track, z);
-        const dist = center.halfWidth * randRange(rand, 0.58, 0.96);
+        const dist = center.halfWidth * randRange(rand, 0.42, 0.96);
         const cosY = Math.cos(center.yaw);
         const sinY = Math.sin(center.yaw);
         const x = center.cx + side * dist * cosY;
@@ -3883,22 +4222,27 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         const edgeYaw = -center.yaw + (side > 0 ? 0 : Math.PI) + randRange(rand, -0.78, 0.78);
         yawQuat.setFromAxisAngle(worldUp, edgeYaw);
 
-        const s = randRange(rand, 0.68, 1.28);
-        const halfLen = 0.45 * s;
+        const s = randRange(rand, 0.78, 1.34);
+        const halfLen = 0.51 * s;
         const dx = Math.cos(edgeYaw) * halfLen;
         const dz = -Math.sin(edgeYaw) * halfLen;
         const yA = safeGetTerrainHeight(track, x - dx, wz - dz, y);
         const yB = safeGetTerrainHeight(track, x + dx, wz + dz, y);
-        const groundedY = Math.min(y, (yA + yB) * 0.5) - 0.008;
+        const groundedY = Math.min(y, (yA + yB) * 0.5) - 0.002;
 
         dummy.position.set(x, groundedY, wz);
         dummy.quaternion.copy(alignQuat).multiply(yawQuat);
-        dummy.scale.set(s, randRange(rand, 0.72, 1.05), randRange(rand, 0.85, 1.25));
+        dummy.scale.set(s, randRange(rand, 0.94, 1.22), randRange(rand, 0.96, 1.32));
         dummy.updateMatrix();
 
-        // Dark weathered amber-umber rootlet tones blended into forest dirt
-        const tone = randRange(rand, 0.22, 0.38);
-        color.setRGB(tone * 1.15, tone * 0.82, tone * 0.58);
+        // v53.1: Natural weathered grey-brown trail roots (lifted to prevent black-scratch aliasing)
+        const tone = randRange(rand, 0.62, 0.82);
+        const isSunBleached = rand() < 0.38;
+        if (isSunBleached) {
+          color.setRGB(tone * 1.06, tone * 1.00, tone * 0.91);
+        } else {
+          color.setRGB(tone * 1.10, tone * 0.95, tone * 0.78);
+        }
         rootletLayer.add(dummy.matrix, color);
         placedSurfaceRootlets++;
       }
@@ -3928,9 +4272,9 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     let preferredSide = 1;
     while (placedMidSlopeFlora < midSlopeFloraCount && attempts < maxAttempts) {
       attempts++;
-      // Keep anchor strictly in the mid-slope bank band (1.6m..6.8m beyond halfWidth)
+      // Keep anchor strictly in the mid-slope bank band (1.35m..6.8m beyond halfWidth; bridges edgeTufts)
       const anchor = sampleTrackSidePositionRelative(
-        track, rand, zMin, zMax, 1.6, 6.8, 1.15, sampleZ, maxCorridorX
+        track, rand, zMin, zMax, 1.35, 6.8, 1.05, sampleZ, maxCorridorX
       );
       if (!anchor) continue;
 
@@ -3971,7 +4315,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
           const candZ = baseZ + Math.sin(offsetAng) * offsetR;
           const tc = safeGetTrackCenter(track, candZ);
           const absFromCenter = Math.abs(candX - tc.cx);
-          const minMid = (tc.halfWidth || 2.6) + 1.6;
+          const minMid = (tc.halfWidth || 2.6) + 1.35;
           const maxMid = (tc.halfWidth || 2.6) + 6.8;
           if (absFromCenter >= minMid && absFromCenter <= maxMid && Math.abs(candX) <= maxCorridorX) {
             tx = candX;
@@ -3984,18 +4328,28 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
           }
         }
 
+        sampleTerrainNormal(track, tx, tz, ty, terrainNormal);
+        const ny = clamp(terrainNormal.y, 0.0, 1.0);
+        const slopeSin = Math.sqrt(Math.max(0.0, 1.0 - ny * ny));
         const isFern = rand() < 0.45;
-        const s = isFern ? randRange(rand, 0.78, 1.56) : randRange(rand, 0.68, 1.28);
+        // Sheer bare-rock slate cliffs (>51 deg): shrink & tuck ferns into crevices
+        const cliffScale = ny < 0.62 ? (isFern ? clamp(ny / 0.62, 0.42, 0.66) : 0.48) : 1.0;
+
+        const s = (isFern ? randRange(rand, 0.78, 1.56) : randRange(rand, 0.68, 1.28)) * cliffScale;
         const fx = s * randRange(rand, 0.88, 1.24);
         const fy = s * (isFern ? randRange(rand, 0.72, 1.32) : randRange(rand, 0.56, 1.06));
         const fz = s * randRange(rand, 0.88, 1.24);
         const yaw = rand() * Math.PI * 2;
 
-        // Tilt fully to exact local terrain normal and sink deeply on steep embankments
-        sampleTerrainNormal(track, tx, tz, ty, terrainNormal);
-        const slopeSink = randRange(rand, 0.08, 0.14) + clamp((1.0 - terrainNormal.y) * 0.60, 0.0, 0.30);
+        const plantRadius = 0.48 * Math.max(fx, fz);
+        const slerpWeight = clamp(0.62 + slopeSin * 0.22, 0.62, 0.80);
+        const geoDrop = (plantRadius * slopeSin) / Math.max(ny, 0.45);
+        const baseBurial = clamp(0.14 + plantRadius * slopeSin * 0.28, 0.14, 0.24);
+        const extraSlopeSink = slopeSin * 0.09;
+        const slopeSink = baseBurial + extraSlopeSink + clamp(geoDrop * (1.0 - slerpWeight), 0.0, 0.38);
+
         alignQuat.setFromUnitVectors(worldUp, terrainNormal);
-        tiltQuat.identity().slerp(alignQuat, 0.90);
+        tiltQuat.identity().slerp(alignQuat, slerpWeight);
 
         dummy.position.set(tx, ty - slopeSink, tz);
         dummy.rotation.set(randRange(rand, -0.06, 0.06), yaw, randRange(rand, -0.06, 0.06));
@@ -4003,34 +4357,41 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
         dummy.scale.set(fx, fy, fz);
         dummy.updateMatrix();
 
-        const toneRoll = clusterGolden ? rand() * 0.60 : rand();
-        if (toneRoll < 0.30) {
-          // Sunlit golden-straw alpine grass
+        const toneRoll = clusterGolden ? rand() * 0.56 : rand();
+        if (toneRoll < 0.22) {
+          // Autumn-touched golden-amber embankment grass
           color.setRGB(
-            randRange(rand, 1.18, 1.40),
-            randRange(rand, 1.06, 1.24),
-            randRange(rand, 0.60, 0.76)
+            randRange(rand, 1.02, 1.20),
+            randRange(rand, 0.76, 0.90),
+            randRange(rand, 0.40, 0.52)
           );
-        } else if (toneRoll < 0.62) {
-          // Warm olive-meadow mid-bank grass
+        } else if (toneRoll < 0.52) {
+          // Warm olive-moss mid-bank grass
           color.setRGB(
-            randRange(rand, 0.96, 1.16),
-            randRange(rand, 1.00, 1.18),
-            randRange(rand, 0.70, 0.86)
+            randRange(rand, 0.80, 0.96),
+            randRange(rand, 0.84, 0.98),
+            randRange(rand, 0.46, 0.58)
+          );
+        } else if (toneRoll < 0.82) {
+          // Rich forest-fern emerald
+          color.setRGB(
+            randRange(rand, 0.58, 0.74),
+            randRange(rand, 0.70, 0.86),
+            randRange(rand, 0.44, 0.56)
           );
         } else {
-          // Deep mossy spruce sword-fern
+          // Deep shaded russet-moss slope fern
           color.setRGB(
-            randRange(rand, 0.78, 0.98),
-            randRange(rand, 0.86, 1.06),
-            randRange(rand, 0.70, 0.88)
+            randRange(rand, 0.50, 0.64),
+            randRange(rand, 0.56, 0.68),
+            randRange(rand, 0.34, 0.44)
           );
         }
         const mLuma = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
         color.setRGB(
-          (color.r + (mLuma - color.r) * 0.12) * 0.95,
-          (color.g + (mLuma - color.g) * 0.12) * 0.92,
-          (color.b + (mLuma - color.b) * 0.12) * 0.95
+          (color.r + (mLuma - color.r) * 0.10) * 0.97,
+          (color.g + (mLuma - color.g) * 0.10) * 0.96,
+          (color.b + (mLuma - color.b) * 0.10) * 0.87
         );
         midFloraLayer.add(dummy.matrix, color);
         placedMidSlopeFlora++;
@@ -4161,7 +4522,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
    * Updates the live directional sun vector used by the conifer foliage wrap-diffuse
    * and backlit translucency shader uniform (`uSunDir`).
    */
-  function setSunDirection(dir) {
+  function setSunDirection(dir, sunColor = null) {
     if (disposed || !dir) return;
     const x = Number(dir.x);
     const y = Number(dir.y);
@@ -4169,6 +4530,14 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
     if (x * x + y * y + z * z < 1e-8) return;
     foliageSunUniform.value.set(x, y, z).normalize();
+    if (sunColor && foliageSunColorUniform.value?.copy) {
+      foliageSunColorUniform.value.copy(sunColor);
+    }
+    for (let i = 0; i < tslFoliageMats.length; i++) {
+      const u = tslFoliageMats[i]?.uniforms;
+      if (u?.uSunDir) u.uSunDir.value.copy(foliageSunUniform.value);
+      if (u?.uSunColor && sunColor) u.uSunColor.value.copy(foliageSunColorUniform.value);
+    }
   }
 
   /**
@@ -4214,9 +4583,10 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     if (q === 'ultra' || q === 'high') {
       setCast(shadowGroups.trunks, allow);
       setCast(shadowGroups.foliage, allow);
+      setCast(shadowGroups.foliageB, allow);
       setCast(shadowGroups.stones, allow);
       setCast(shadowGroups.mossyRocks, allow);
-      setCast(shadowGroups.bushes, allow);
+      setCast(shadowGroups.bushes, false);
       setCast(shadowGroups.ferns, false);
       setCast(shadowGroups.edgeTufts, false);
       setCast(shadowGroups.midSlopeFlora, false);
@@ -4239,6 +4609,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     } else if (q === 'medium') {
       setCast(shadowGroups.trunks, allow);
       setCast(shadowGroups.foliage, allow);
+      setCast(shadowGroups.foliageB, allow);
       setCast(shadowGroups.stones, false);
       setCast(shadowGroups.mossyRocks, false);
       setCast(shadowGroups.bushes, false);
@@ -4265,6 +4636,7 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
       // 'low'
       setCast(shadowGroups.trunks, false);
       setCast(shadowGroups.foliage, false);
+      setCast(shadowGroups.foliageB, false);
       setCast(shadowGroups.stones, false);
       setCast(shadowGroups.mossyRocks, false);
       setCast(shadowGroups.bushes, false);
@@ -4349,6 +4721,11 @@ ${needSunDecl ? 'uniform vec3 uSunDir;' : ''}`;
     }
     if (Number.isFinite(windStrength)) {
       windUniforms.uWindStrength.value = Math.max(0, windStrength);
+    }
+    for (let i = 0; i < tslFoliageMats.length; i++) {
+      const u = tslFoliageMats[i]?.uniforms;
+      if (u?.uTime) u.uTime.value = windUniforms.uWindTime.value;
+      if (u?.uWindStrength) u.uWindStrength.value = windUniforms.uWindStrength.value;
     }
   }
 

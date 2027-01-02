@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from './TSLMaterialUtils.js';
+import { buildInstancedQuadGeometry, createDustSprayTSL, createDebrisAtlasTSL, createClodInstancedTSL } from './TSLVfxShaders.js';
 /**
  * BikeImpactVFX.js
  * Landing Impact Dust Shockwave, Earth Clod / Wood Splinter & Pine-Needle Debris VFX
@@ -717,38 +719,66 @@ export class BikeImpactVFX {
     this._dustGroundDist.fill(1.0);
 
     this._dustTexture = createDustTexture(THREE);
-    this._dustGeometry = new THREE.BufferGeometry();
-    this._dustPosAttr = new THREE.BufferAttribute(this._dustPos, 3);
-    this._dustColorAttr = new THREE.BufferAttribute(this._dustColor, 3);
-    this._dustSizeAttr = new THREE.BufferAttribute(this._dustSize, 1);
-    this._dustAlphaAttr = new THREE.BufferAttribute(this._dustAlpha, 1);
-    this._dustRotAttr = new THREE.BufferAttribute(this._dustRot, 1);
-    this._dustGroundDistAttr = new THREE.BufferAttribute(this._dustGroundDist, 1);
-    this._dustAgeTAttr = new THREE.BufferAttribute(this._dustAgeT, 1);
+    if (isNodeRendererActive()) {
+      const built = buildInstancedQuadGeometry(THREE, this._dustPoolSize, {
+        aPos: { array: this._dustPos, itemSize: 3, dynamic: true },
+        aColor: { array: this._dustColor, itemSize: 3, dynamic: true },
+        aSize: { array: this._dustSize, itemSize: 1, dynamic: true },
+        aAlpha: { array: this._dustAlpha, itemSize: 1, dynamic: true },
+        aRotation: { array: this._dustRot, itemSize: 1, dynamic: true },
+        aGroundDist: { array: this._dustGroundDist, itemSize: 1, dynamic: true },
+        aAgeT: { array: this._dustAgeT, itemSize: 1, dynamic: true },
+      });
+      this._dustGeometry = built.geometry;
+      this._dustPosAttr = built.attributes.aPos;
+      this._dustColorAttr = built.attributes.aColor;
+      this._dustSizeAttr = built.attributes.aSize;
+      this._dustAlphaAttr = built.attributes.aAlpha;
+      this._dustRotAttr = built.attributes.aRotation;
+      this._dustGroundDistAttr = built.attributes.aGroundDist;
+      this._dustAgeTAttr = built.attributes.aAgeT;
+      this._dustMaterial = createDustSprayTSL({
+        dustTexture: this._dustTexture,
+        sunColor,
+        sunDir3: this._sunDir3,
+        pixelRatio: this._pixelRatio,
+        ageAttrName: 'aAgeT',
+      });
+      this._dustPoints = new THREE.Mesh(this._dustGeometry, this._dustMaterial);
+    } else {
+      this._dustGeometry = new THREE.BufferGeometry();
+      this._dustPosAttr = new THREE.BufferAttribute(this._dustPos, 3);
+      this._dustColorAttr = new THREE.BufferAttribute(this._dustColor, 3);
+      this._dustSizeAttr = new THREE.BufferAttribute(this._dustSize, 1);
+      this._dustAlphaAttr = new THREE.BufferAttribute(this._dustAlpha, 1);
+      this._dustRotAttr = new THREE.BufferAttribute(this._dustRot, 1);
+      this._dustGroundDistAttr = new THREE.BufferAttribute(this._dustGroundDist, 1);
+      this._dustAgeTAttr = new THREE.BufferAttribute(this._dustAgeT, 1);
 
-    this._dustGeometry.setAttribute('position', this._dustPosAttr);
-    this._dustGeometry.setAttribute('aColor', this._dustColorAttr);
-    this._dustGeometry.setAttribute('aSize', this._dustSizeAttr);
-    this._dustGeometry.setAttribute('aAlpha', this._dustAlphaAttr);
-    this._dustGeometry.setAttribute('aRotation', this._dustRotAttr);
-    this._dustGeometry.setAttribute('aGroundDist', this._dustGroundDistAttr);
-    this._dustGeometry.setAttribute('aAgeT', this._dustAgeTAttr);
+      this._dustGeometry.setAttribute('position', this._dustPosAttr);
+      this._dustGeometry.setAttribute('aColor', this._dustColorAttr);
+      this._dustGeometry.setAttribute('aSize', this._dustSizeAttr);
+      this._dustGeometry.setAttribute('aAlpha', this._dustAlphaAttr);
+      this._dustGeometry.setAttribute('aRotation', this._dustRotAttr);
+      this._dustGeometry.setAttribute('aGroundDist', this._dustGroundDistAttr);
+      this._dustGeometry.setAttribute('aAgeT', this._dustAgeTAttr);
 
-    this._dustMaterial = new THREE.ShaderMaterial({
-      vertexShader: DUST_VERTEX_SHADER,
-      fragmentShader: DUST_FRAGMENT_SHADER,
-      uniforms: {
-        uMap: { value: this._dustTexture },
-        uPixelRatio: { value: this._pixelRatio },
-        uSunColor: { value: sunColor },
-        uSunDir3: { value: this._sunDir3 },
-      },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-    });
+      this._dustMaterial = new THREE.ShaderMaterial({
+        vertexShader: DUST_VERTEX_SHADER,
+        fragmentShader: DUST_FRAGMENT_SHADER,
+        uniforms: {
+          uMap: { value: this._dustTexture },
+          uPixelRatio: { value: this._pixelRatio },
+          uSunColor: { value: sunColor },
+          uSunDir3: { value: this._sunDir3 },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
 
-    this._dustPoints = new THREE.Points(this._dustGeometry, this._dustMaterial);
+      this._dustPoints = new THREE.Points(this._dustGeometry, this._dustMaterial);
+    }
     this._dustPoints.frustumCulled = false;
     this._dustPoints.renderOrder = 3;
     this._dustPoints.name = 'BikeImpactVFX_DustShockwave';
@@ -773,34 +803,57 @@ export class BikeImpactVFX {
     this._debrisActiveCount = 0;
 
     this._debrisTexture = createDebrisTexture(THREE);
-    this._debrisGeometry = new THREE.BufferGeometry();
-    this._debrisPosAttr = new THREE.BufferAttribute(this._debrisPos, 3);
-    this._debrisColorAttr = new THREE.BufferAttribute(this._debrisColor, 3);
-    this._debrisSizeAttr = new THREE.BufferAttribute(this._debrisSize, 1);
-    this._debrisAlphaAttr = new THREE.BufferAttribute(this._debrisAlpha, 1);
-    this._debrisRotAttr = new THREE.BufferAttribute(this._debrisRot, 1);
-    this._debrisKindAttr = new THREE.BufferAttribute(this._debrisKind, 1);
+    if (isNodeRendererActive()) {
+      const built = buildInstancedQuadGeometry(THREE, nDeb, {
+        aPos: { array: this._debrisPos, itemSize: 3, dynamic: true },
+        aColor: { array: this._debrisColor, itemSize: 3, dynamic: true },
+        aSize: { array: this._debrisSize, itemSize: 1, dynamic: true },
+        aAlpha: { array: this._debrisAlpha, itemSize: 1, dynamic: true },
+        aRotation: { array: this._debrisRot, itemSize: 1, dynamic: true },
+        aKind: { array: this._debrisKind, itemSize: 1, dynamic: true },
+      });
+      this._debrisGeometry = built.geometry;
+      this._debrisPosAttr = built.attributes.aPos;
+      this._debrisColorAttr = built.attributes.aColor;
+      this._debrisSizeAttr = built.attributes.aSize;
+      this._debrisAlphaAttr = built.attributes.aAlpha;
+      this._debrisRotAttr = built.attributes.aRotation;
+      this._debrisKindAttr = built.attributes.aKind;
+      this._debrisMaterial = createDebrisAtlasTSL({
+        debrisTexture: this._debrisTexture,
+        pixelRatio: this._pixelRatio,
+      });
+      this._debrisPoints = new THREE.Mesh(this._debrisGeometry, this._debrisMaterial);
+    } else {
+      this._debrisGeometry = new THREE.BufferGeometry();
+      this._debrisPosAttr = new THREE.BufferAttribute(this._debrisPos, 3);
+      this._debrisColorAttr = new THREE.BufferAttribute(this._debrisColor, 3);
+      this._debrisSizeAttr = new THREE.BufferAttribute(this._debrisSize, 1);
+      this._debrisAlphaAttr = new THREE.BufferAttribute(this._debrisAlpha, 1);
+      this._debrisRotAttr = new THREE.BufferAttribute(this._debrisRot, 1);
+      this._debrisKindAttr = new THREE.BufferAttribute(this._debrisKind, 1);
 
-    this._debrisGeometry.setAttribute('position', this._debrisPosAttr);
-    this._debrisGeometry.setAttribute('aColor', this._debrisColorAttr);
-    this._debrisGeometry.setAttribute('aSize', this._debrisSizeAttr);
-    this._debrisGeometry.setAttribute('aAlpha', this._debrisAlphaAttr);
-    this._debrisGeometry.setAttribute('aRotation', this._debrisRotAttr);
-    this._debrisGeometry.setAttribute('aKind', this._debrisKindAttr);
+      this._debrisGeometry.setAttribute('position', this._debrisPosAttr);
+      this._debrisGeometry.setAttribute('aColor', this._debrisColorAttr);
+      this._debrisGeometry.setAttribute('aSize', this._debrisSizeAttr);
+      this._debrisGeometry.setAttribute('aAlpha', this._debrisAlphaAttr);
+      this._debrisGeometry.setAttribute('aRotation', this._debrisRotAttr);
+      this._debrisGeometry.setAttribute('aKind', this._debrisKindAttr);
 
-    this._debrisMaterial = new THREE.ShaderMaterial({
-      vertexShader: DEBRIS_VERTEX_SHADER,
-      fragmentShader: DEBRIS_FRAGMENT_SHADER,
-      uniforms: {
-        uMap: { value: this._debrisTexture },
-        uPixelRatio: { value: this._pixelRatio },
-      },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-    });
+      this._debrisMaterial = new THREE.ShaderMaterial({
+        vertexShader: DEBRIS_VERTEX_SHADER,
+        fragmentShader: DEBRIS_FRAGMENT_SHADER,
+        uniforms: {
+          uMap: { value: this._debrisTexture },
+          uPixelRatio: { value: this._pixelRatio },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
 
-    this._debrisPoints = new THREE.Points(this._debrisGeometry, this._debrisMaterial);
+      this._debrisPoints = new THREE.Points(this._debrisGeometry, this._debrisMaterial);
+    }
     this._debrisPoints.frustumCulled = false;
     this._debrisPoints.renderOrder = 2;
     this._debrisPoints.visible = false;
@@ -839,7 +892,7 @@ export class BikeImpactVFX {
     this._clodGeometry.setAttribute('aInstanceColor', this._clodColorAttr);
     this._clodGeometry.setAttribute('aInstanceAlpha', this._clodAlphaAttr);
 
-    this._clodMaterial = new THREE.ShaderMaterial({
+    this._clodMaterial = (isNodeRendererActive() && createClodInstancedTSL({ sunColor, sunDir3: this._sunDir3, crisp: true })) || new THREE.ShaderMaterial({
       vertexShader: CLOD_INSTANCED_VERTEX_SHADER,
       fragmentShader: CLOD_INSTANCED_FRAGMENT_SHADER,
       uniforms: {
@@ -906,6 +959,12 @@ export class BikeImpactVFX {
       const len3 = Math.hypot(sx, sy, sz);
       if (Number.isFinite(len3) && len3 > 1e-4) {
         this._sunDir3.set(sx / len3, sy / len3, sz / len3);
+        if (this._dustMaterial?.uniforms?.uSunDir3) {
+          this._dustMaterial.uniforms.uSunDir3.value.copy(this._sunDir3);
+        }
+        if (this._clodMaterial?.uniforms?.uSunDir3) {
+          this._clodMaterial.uniforms.uSunDir3.value.copy(this._sunDir3);
+        }
       }
     }
     if (sunColor != null) {
@@ -1324,11 +1383,11 @@ export class BikeImpactVFX {
               : false;
 
         if (isPaleGravel) {
-          // Pale alpine limestone / quartz-slate gravel chip for high contrast in Photo Mode
-          const gravelTone = 0.68 + this._rng() * 0.24;
-          this._clodColor[c3] = Math.min(1, gravelTone * 1.01);
-          this._clodColor[c3 + 1] = Math.min(1, gravelTone * 0.98);
-          this._clodColor[c3 + 2] = Math.min(1, gravelTone * 0.91);
+          // v53.2: Warm earthy gravel chip (no near-white dead-pixel flashes)
+          const gravelTone = 0.34 + this._rng() * 0.16;
+          this._clodColor[c3] = Math.min(1, gravelTone * 1.06);
+          this._clodColor[c3 + 1] = Math.min(1, gravelTone * 0.90);
+          this._clodColor[c3 + 2] = Math.min(1, gravelTone * 0.72);
         } else {
           // Rich dark earth clods / slate shale
           const tone = profile.key === 'dirt' || profile.key === 'offtrack'
@@ -1503,6 +1562,10 @@ export class BikeImpactVFX {
 
     const safeDt = Number.isFinite(dt) && dt > 0 ? (dt > 0.05 ? 0.05 : dt) : 0;
     if (safeDt === 0) return;
+
+    if (this._dustMaterial?.uniforms?.uTime) {
+      this._dustMaterial.uniforms.uTime.value += safeDt;
+    }
 
     if (this._hitCooldown > 0) this._hitCooldown -= safeDt;
     if (this._chatterCooldown > 0) this._chatterCooldown -= safeDt;

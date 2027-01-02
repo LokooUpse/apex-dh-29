@@ -1555,40 +1555,58 @@ export function createTrailSnappingBranches(THREE, options = {}) {
     }
 
     let hasBike = false;
-    let bx = 0, bz = 0, speed = 0;
-    _bikeFwd.set(0, 0, -1);
+    let bx = 0, by = null, bz = 0, speed = 0;
+    let isAirborne = false;
+    _bikeFwd.set(0, 0, 1);
 
     if (bikeState) {
       if (bikeState.position) {
         bx = bikeState.position.x || 0;
+        if (Number.isFinite(bikeState.position.y)) by = bikeState.position.y;
         bz = bikeState.position.z || 0;
         hasBike = true;
       } else if (bikeState.pos) {
         bx = bikeState.pos.x || 0;
+        if (Number.isFinite(bikeState.pos.y)) by = bikeState.pos.y;
         bz = bikeState.pos.z || 0;
         hasBike = true;
       } else if (bikeState.x !== undefined && bikeState.z !== undefined) {
         bx = bikeState.x;
+        if (Number.isFinite(bikeState.y)) by = bikeState.y;
         bz = bikeState.z;
         hasBike = true;
       }
 
-      if (typeof bikeState.speed === 'number') {
-        speed = bikeState.speed;
-      } else if (bikeState.velocity) {
-        const vx = bikeState.velocity.x || 0;
-        const vz = bikeState.velocity.z || 0;
-        speed = Math.sqrt(vx * vx + vz * vz);
-        if (speed > 0.01) _bikeFwd.set(vx / speed, 0, vz / speed);
+      isAirborne = Boolean(bikeState.airborne) || bikeState.isGrounded === false;
+
+      let vx = 0, vz = 0, hasVel = false;
+      if (bikeState.velocity) {
+        vx = bikeState.velocity.x || 0;
+        vz = bikeState.velocity.z || 0;
+        hasVel = true;
       } else if (bikeState.vx !== undefined || bikeState.vz !== undefined) {
-        const vx = bikeState.vx || 0;
-        const vz = bikeState.vz || 0;
-        speed = Math.sqrt(vx * vx + vz * vz);
-        if (speed > 0.01) _bikeFwd.set(vx / speed, 0, vz / speed);
+        vx = bikeState.vx || 0;
+        vz = bikeState.vz || 0;
+        hasVel = true;
+      }
+      const velSpeed = hasVel ? Math.sqrt(vx * vx + vz * vz) : 0;
+      if (velSpeed > 0.05) {
+        _bikeFwd.set(vx / velSpeed, 0, vz / velSpeed);
+      }
+      if (typeof bikeState.speed === 'number' && Number.isFinite(bikeState.speed)) {
+        speed = bikeState.speed;
+      } else if (typeof bikeState.speedMs === 'number' && Number.isFinite(bikeState.speedMs)) {
+        speed = bikeState.speedMs;
+      } else {
+        speed = velSpeed;
       }
 
       if (bikeState.forward) {
-        _bikeFwd.set(bikeState.forward.x || 0, 0, bikeState.forward.z || -1).normalize();
+        const fx = bikeState.forward.x || 0;
+        const fz = bikeState.forward.z ?? 1;
+        if (fx * fx + fz * fz > 1e-4) {
+          _bikeFwd.set(fx, 0, fz).normalize();
+        }
       }
     }
 
@@ -1605,10 +1623,11 @@ export function createTrailSnappingBranches(THREE, options = {}) {
       }
 
       if (!b.snapped) {
-        if (hasBike && speed > 2.0) {
+        if (hasBike && !isAirborne && speed > 2.0) {
           const dx = bx - b.group.position.x;
           const dz = bz - b.group.position.z;
-          if (dx * dx + dz * dz <= SNAP_RADIUS_SQ) {
+          const yClear = by === null || Math.abs(by - b.basePosition.y) <= 0.65;
+          if (yClear && dx * dx + dz * dz <= SNAP_RADIUS_SQ) {
             snapBranch(b, _bikeFwd.x, _bikeFwd.z, speed);
           }
         }
@@ -1720,6 +1739,7 @@ export function createTrailSnappingBranches(THREE, options = {}) {
     group,
     branches,
     update,
+    reset: resetAll,
     triggerDemoSnap,
     setQuality,
     dispose,

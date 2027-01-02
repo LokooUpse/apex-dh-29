@@ -1749,6 +1749,15 @@ export class PostProcessPipeline {
   }
 
   /**
+   * Zero transient impact/roost/landing pulse smoothers on mode/run transitions.
+   */
+  reset() {
+    this._roostPulseSmooth = 0;
+    this._impactPulseSmooth = 0;
+    this._landingPulseSmooth = 0;
+  }
+
+  /**
    * Release all GPU render targets, geometries, and materials.
    */
   dispose() {

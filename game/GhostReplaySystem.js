@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from './TSLMaterialUtils.js';
+import { createGhostHologramTSL } from './TSLVfxShaders.js';
 /**
  * GhostReplaySystem.js
  * Lightweight Personal Best (PB) Ghost Recording, Interpolation,
@@ -963,7 +965,7 @@ export class GhostReplaySystem {
     // Custom lightweight Fresnel hologram ShaderMaterial (AdditiveBlending avoids dark double-alpha limb blotching)
     let mat = null;
     if (typeof THREE.ShaderMaterial === 'function' && typeof THREE.Color === 'function') {
-      mat = new THREE.ShaderMaterial({
+      mat = (isNodeRendererActive() && createGhostHologramTSL({ color: activeColor, opacity: this._ghostOpacity })) || new THREE.ShaderMaterial({
         uniforms: {
           uColor: { value: new THREE.Color(activeColor) },
           uTime: { value: 0.0 },

@@ -109,8 +109,8 @@ function createJerseyTextureSet(THREE) {
   rCtx.scale(SCALE, SCALE);
 
   // --- Base fills ---
-  // Matte obsidian charcoal jersey base (#22262e lifted for shadow legibility)
-  aCtx.fillStyle = '#22262e';
+  // Matte obsidian charcoal jersey base (#2d333f lifted for v53.2 shadow legibility)
+  aCtx.fillStyle = '#2d333f';
   aCtx.fillRect(0, 0, REF_SIZE, REF_SIZE);
 
   // Neutral mid bump
@@ -1178,11 +1178,11 @@ export function buildRiderTorso(THREE, opts = {}) {
   }), 'rider-torso-sunset-rim-carbon-v1');
 
   const foamMat = applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
+    color: 0x2d333f,
     bumpMap: foamBump,
     bumpScale: 0.0025,
-    roughness: 0.94,
-    metalness: 0.02,
+    roughness: 0.88,
+    metalness: 0.03,
   }), 'rider-torso-sunset-rim-foam-v1');
 
   const accentRoseMat = new THREE.MeshStandardMaterial({
@@ -1200,30 +1200,30 @@ export function buildRiderTorso(THREE, opts = {}) {
   });
 
   const d3oMat = applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
+    color: 0x303643,
     bumpMap: foamBump,
     bumpScale: 0.0012,
-    roughness: 0.68,
-    metalness: 0.14,
+    roughness: 0.60,
+    metalness: 0.16,
   }), 'rider-torso-sunset-rim-d3o-v1');
 
   const pouchMat = applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
+    color: 0x2d333f,
     bumpMap: jerseyTextures.bumpMap,
     bumpScale: 0.0022,
-    roughness: 0.82,
+    roughness: 0.78,
     metalness: 0.08,
   }), 'rider-torso-sunset-rim-pouch-v1');
 
   const balaclavaMat = applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.92,
+    color: 0x2a2f3a,
+    roughness: 0.88,
     metalness: 0.02,
   }), 'rider-torso-sunset-rim-balaclava-v1');
 
   const shortsBridgeMat = applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.86,
+    color: 0x2d333f,
+    roughness: 0.82,
     metalness: 0.05,
   }), 'rider-torso-sunset-rim-shorts-v1');
 

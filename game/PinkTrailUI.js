@@ -133,7 +133,7 @@ const SETTINGS_STORAGE_KEY = 'apex_dh29_settings_v1';
 const DEFAULT_SETTINGS = Object.freeze({
   quality: 'high',       // 'low' | 'medium' | 'high' | 'ultra'
   shadows: true,         // boolean
-  postProcess: true,     // boolean (true on high/ultra, false on low/medium by default)
+  postProcess: true,     // boolean (true on medium/high/ultra, false on low)
   fov: 78,               // 65..105
   showFps: false,        // boolean
   masterVolume: 85,      // 0..100
@@ -168,7 +168,7 @@ function sanitizeSettings(raw) {
   return {
     quality,
     shadows: typeof src.shadows === 'boolean' ? src.shadows : DEFAULT_SETTINGS.shadows,
-    postProcess: typeof src.postProcess === 'boolean' ? src.postProcess : (quality === 'high' || quality === 'ultra'),
+    postProcess: typeof src.postProcess === 'boolean' ? src.postProcess : (quality !== 'low'),
     fov: num(src.fov, 65, 105, DEFAULT_SETTINGS.fov),
     showFps: typeof src.showFps === 'boolean' ? src.showFps : DEFAULT_SETTINGS.showFps,
     masterVolume: num(src.masterVolume, 0, 100, DEFAULT_SETTINGS.masterVolume),
@@ -199,7 +199,7 @@ function getDefaultSettings() {
   return {
     ...DEFAULT_SETTINGS,
     quality,
-    postProcess: quality === 'high' || quality === 'ultra',
+    postProcess: quality !== 'low',
   };
 }
 
@@ -4241,7 +4241,7 @@ export class PinkTrailUI {
         draft.postProcess = true;
       } else if (value === 'medium') {
         draft.shadows = this._preLowShadows ?? true;
-        draft.postProcess = false;
+        draft.postProcess = true;
       } else if (value === 'low') {
         if (this._settings.quality !== 'low') {
           this._preLowShadows = Boolean(this._settings.shadows);
@@ -4348,7 +4348,9 @@ export class PinkTrailUI {
     if (e.setPostProcessDesc) {
       e.setPostProcessDesc.textContent = isLowQuality
         ? 'Недоступно на низком качестве'
-        : 'Свечение, SSAO и тональная коррекция';
+        : (s.quality === 'medium'
+          ? 'Лёгкий Bloom и цветокоррекция (без GTAO)'
+          : 'Свечение, GTAO и тональная коррекция');
     }
     syncToggle(e.setShowFps, s.showFps);
     syncToggle(e.setGhost, s.ghostEnabled);

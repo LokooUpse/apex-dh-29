@@ -1355,10 +1355,24 @@ export function createTrailInteractiveRocks(THREE, options = {}) {
     }
   }
 
+  function clearParticles() {
+    for (let i = 0; i < dustPool.length; i++) {
+      dustPool[i].alive = false;
+      dustPool[i].sprite.visible = false;
+    }
+    for (let i = 0; i < chipPool.length; i++) {
+      chipPool[i].alive = false;
+    }
+    dustDirty = true;
+    chipDirty = true;
+    flushParticles();
+  }
+
   return {
     group,
     rocks,
     update,
+    clearParticles,
     triggerDemoKick,
     setQuality,
     dispose,

@@ -151,9 +151,9 @@ body.apex-tv-replay-active #pink-touch-controls {
 
     #${OVERLAY_ID} .tvr-topbar {
       position: absolute;
-      top: 32px;
-      left: 28px;
-      right: 28px;
+      top: calc(32px + env(safe-area-inset-top, 0px));
+      left: calc(28px + env(safe-area-inset-left, 0px));
+      right: calc(28px + env(safe-area-inset-right, 0px));
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -235,6 +235,8 @@ body.apex-tv-replay-active #pink-touch-controls {
       -webkit-backdrop-filter: blur(10px);
       font-variant-numeric: tabular-nums;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     #${OVERLAY_ID} .tvr-speed-val {
       font-size: 20px;
@@ -269,9 +271,9 @@ body.apex-tv-replay-active #pink-touch-controls {
 
     #${OVERLAY_ID} .tvr-bottom {
       position: absolute;
-      left: 28px;
-      right: 28px;
-      bottom: 30px;
+      left: calc(28px + env(safe-area-inset-left, 0px));
+      right: calc(28px + env(safe-area-inset-right, 0px));
+      bottom: calc(30px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -291,10 +293,11 @@ body.apex-tv-replay-active #pink-touch-controls {
     #${OVERLAY_ID} .tvr-scrubber {
       position: relative;
       flex: 1;
-      height: 18px;
+      height: 24px;
       display: flex;
       align-items: center;
       cursor: pointer;
+      touch-action: none;
     }
     #${OVERLAY_ID} .tvr-scrubber-track {
       position: relative;
@@ -397,21 +400,78 @@ body.apex-tv-replay-active #pink-touch-controls {
     }
     @media (max-width: 720px) {
       #${OVERLAY_ID} .tvr-topbar {
-        top: 24px;
-        left: 14px;
-        right: 14px;
+        top: calc(22px + env(safe-area-inset-top, 0px));
+        left: calc(12px + env(safe-area-inset-left, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+        gap: 8px;
       }
       #${OVERLAY_ID} .tvr-bottom {
-        left: 14px;
-        right: 14px;
-        bottom: 24px;
+        left: calc(12px + env(safe-area-inset-left, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+        bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+        gap: 8px;
       }
       #${OVERLAY_ID} .tvr-track-badge {
         display: none;
       }
       #${OVERLAY_ID} .tvr-btn {
-        padding: 7px 10px;
+        padding: 8px 10px;
         font-size: 10px;
+        min-height: 36px;
+      }
+    }
+    @media (max-width: 480px) {
+      #${OVERLAY_ID} .tvr-letterbox-top,
+      #${OVERLAY_ID} .tvr-letterbox-bottom {
+        height: 10px;
+      }
+      #${OVERLAY_ID} .tvr-topbar {
+        top: calc(14px + env(safe-area-inset-top, 0px));
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      #${OVERLAY_ID} .tvr-telemetry {
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      #${OVERLAY_ID} .tvr-speed-unit,
+      #${OVERLAY_ID} .tvr-time-val {
+        white-space: nowrap;
+      }
+      #${OVERLAY_ID} .tvr-top-left {
+        gap: 6px;
+      }
+      #${OVERLAY_ID} .tvr-pill {
+        padding: 5px 9px;
+        font-size: 9px;
+        gap: 5px;
+      }
+      #${OVERLAY_ID} .tvr-telemetry {
+        padding: 5px 9px;
+        gap: 6px;
+      }
+      #${OVERLAY_ID} .tvr-speed-val {
+        font-size: 15px;
+      }
+      #${OVERLAY_ID} .tvr-time-val {
+        font-size: 11px;
+      }
+      #${OVERLAY_ID} .tvr-status-chip {
+        display: none;
+      }
+      #${OVERLAY_ID} .tvr-actions {
+        gap: 6px;
+        justify-content: center;
+      }
+      #${OVERLAY_ID} .tvr-btn-group {
+        gap: 6px;
+        justify-content: center;
+      }
+      #${OVERLAY_ID} .tvr-btn {
+        padding: 8px 8px;
+        font-size: 9px;
+        letter-spacing: 0.04em;
+        min-height: 38px;
       }
     }
   `;
@@ -548,7 +608,7 @@ export class TVReplayController {
     }
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', this._onKeyDownBound, { passive: false });
+      window.addEventListener('keydown', this._onKeyDownBound, { capture: true, passive: false });
     }
   }
 
@@ -618,15 +678,26 @@ export class TVReplayController {
    * Stops TV Replay mode, restores original camera FOV, removes keyboard listeners, and hides HUD.
    */
   stop() {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('apex-tv-replay-active');
+    }
     if (!this.active) return;
     this.active = false;
     this.paused = false;
     this._scrubbing = false;
 
-    if (this.camera && this._savedFov !== null) {
-      this.camera.fov = this._savedFov;
-      if (typeof this.camera.updateProjectionMatrix === 'function') {
-        this.camera.updateProjectionMatrix();
+    if (this.camera) {
+      if (this._savedPos && typeof this.camera.position?.copy === 'function') {
+        this.camera.position.copy(this._savedPos);
+      }
+      if (this._savedQuat && typeof this.camera.quaternion?.copy === 'function') {
+        this.camera.quaternion.copy(this._savedQuat);
+      }
+      if (this._savedFov !== null) {
+        this.camera.fov = this._savedFov;
+        if (typeof this.camera.updateProjectionMatrix === 'function') {
+          this.camera.updateProjectionMatrix();
+        }
       }
     }
 
@@ -635,9 +706,10 @@ export class TVReplayController {
     }
 
     if (typeof window !== 'undefined') {
-      window.removeEventListener('keydown', this._onKeyDownBound);
+      window.removeEventListener('keydown', this._onKeyDownBound, { capture: true });
       window.removeEventListener('pointermove', this._onScrubMoveBound);
       window.removeEventListener('pointerup', this._onScrubUpBound);
+      window.removeEventListener('pointercancel', this._onScrubUpBound);
     }
   }
 
@@ -835,6 +907,14 @@ export class TVReplayController {
 
   _getGroundHeight(track, x, z, fallbackY = 0) {
     if (track) {
+      if (typeof track.getTerrainHeight === 'function') {
+        const h = track.getTerrainHeight(x, z);
+        if (Number.isFinite(h)) return h;
+      }
+      if (typeof track.getSurfaceAt === 'function') {
+        const s = track.getSurfaceAt(x, z);
+        if (s && Number.isFinite(s.y)) return s.y;
+      }
       if (typeof track.getGroundHeight === 'function') {
         const h = track.getGroundHeight(x, z);
         if (Number.isFinite(h)) return h;
@@ -853,12 +933,23 @@ export class TVReplayController {
 
   _getCenterlineX(track, z) {
     if (track) {
+      if (typeof track.getTrackCenterAtZ === 'function') {
+        const p = track.getTrackCenterAtZ(z);
+        if (p && Number.isFinite(p.cx)) return p.cx;
+        if (p && Number.isFinite(p.x)) return p.x;
+      }
+      if (typeof track.getCenterAtZ === 'function') {
+        const p = track.getCenterAtZ(z);
+        if (p && Number.isFinite(p.cx)) return p.cx;
+        if (p && Number.isFinite(p.x)) return p.x;
+      }
       if (typeof track.getCenterlineX === 'function') {
         const cx = track.getCenterlineX(z);
         if (Number.isFinite(cx)) return cx;
       }
       if (typeof track.sampleCenterline === 'function') {
         const p = track.sampleCenterline(z);
+        if (p && Number.isFinite(p.cx)) return p.cx;
         if (p && Number.isFinite(p.x)) return p.x;
       }
     }
@@ -1292,20 +1383,28 @@ export class TVReplayController {
     if (e.code === 'Space') {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       this.togglePause();
     } else if (e.code === 'KeyC') {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       this.cycleCamera();
     } else if (e.code === 'KeyV') {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       this.cycleSpeed();
     } else if (e.code === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       this.stop();
       if (this.onExit) this.onExit();
+    } else if (e.code === 'KeyR' || e.code === 'Enter' || e.code === 'KeyP') {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
     }
   }
 
@@ -1395,10 +1494,12 @@ export class TVReplayController {
     });
 
     this._hud.scrubber.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
       this._scrubbing = true;
       this._seekFromClientX(e.clientX);
       window.addEventListener('pointermove', this._onScrubMoveBound);
       window.addEventListener('pointerup', this._onScrubUpBound);
+      window.addEventListener('pointercancel', this._onScrubUpBound);
     });
   }
 
@@ -1411,6 +1512,7 @@ export class TVReplayController {
     this._scrubbing = false;
     window.removeEventListener('pointermove', this._onScrubMoveBound);
     window.removeEventListener('pointerup', this._onScrubUpBound);
+    window.removeEventListener('pointercancel', this._onScrubUpBound);
   }
 
   _seekFromClientX(clientX) {

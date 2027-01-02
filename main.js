@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 
 import { buildDownhillBike } from './bike/DownhillBikeAssembly.js';
-import { createFullTrailAssetPack, createFullTrailAssetPackAsync } from './trail/TrailAssetPack.js';
+import { createFullTrailAssetPackAsync } from './trail/TrailAssetPack.js';
 import { createDownhillTrack } from './game/DownhillTerrainTrack.js';
 import { createAlpineTerrainMaterial } from './game/AlpineTerrainMaterial.js';
 import { createAlpineBackdrop, createAlpineIBLScene } from './game/AlpineBackdropModule.js';
@@ -28,11 +28,17 @@ import { TrailAtmosphereVFX } from './game/TrailAtmosphereVFX.js';
 import { BikeImpactVFX } from './game/BikeImpactVFX.js';
 import { GhostReplaySystem } from './game/GhostReplaySystem.js';
 import { V49WorldManager } from './game/V49WorldManager.js';
+import { AlpineGPUGrassField } from './game/v51/AlpineGPUGrassField.js';
+import { AlpineShoulderScreeField } from './game/v52/AlpineShoulderScreeField.js';
+import { createFoliageTSLMaterial } from './game/TSLEnvironmentShaders.js';
 import { TVReplayController } from './game/TVReplayController.js';
 import { buildCourseTapeLayout } from './game/CourseTapeLayout.js';
 import { createCourseTapeAssets } from './game/CourseTapeAssets.js';
 import { CourseTapeSystem } from './game/CourseTapePhysics.js';
 import { PostProcessPipeline } from './game/PostProcessPipeline.js';
+import { createRendererContext } from './game/RendererFactory.js';
+import { upgradeGroupSunsetRimTSL, applyBikeTSLPBRAndDirt } from './game/TSLMaterialUtils.js';
+import { TSLPostProcessPipeline } from './game/TSLPostProcessPipeline.js';
 import { RiderRagdollSystem } from './game/RiderRagdollSystem.js';
 import * as TrackCatalog from './game/TrackCatalog.js';
 import { TRACK_CATALOG, DEFAULT_TRACK_ID, getTrackConfig } from './game/TrackCatalog.js';
@@ -52,12 +58,13 @@ const ATMOSPHERE_PRESET_LOOKS = {
     bandTint: [0.95, 0.46, 0.18],
     cloudShadowColor: [0.46, 0.45, 0.56],
     cloudLitColor: [0.98, 0.74, 0.50],
-    hemiSky: '#7d9ec9',
-    hemiGround: '#5f4632',
-    fillColor: '#7ea6de',
-    hemiIntensity: 1.08,
-    fillIntensity: 0.42,
-    envIntensity: 0.68,
+    hemiSky: '#92b7e6',
+    hemiGround: '#725946',
+    fillColor: '#8ebaff',
+    hemiIntensity: 1.55,
+    fillIntensity: 0.95,
+    envIntensity: 0.96,
+    exposure: 1.12,
     mieTint: [1.00, 0.72, 0.42],
     sunTint: [1.00, 0.88, 0.68],
     shadowTint: [0.97, 0.99, 1.04],
@@ -71,12 +78,13 @@ const ATMOSPHERE_PRESET_LOOKS = {
     bandTint: [0.98, 0.84, 0.62],
     cloudShadowColor: [0.44, 0.54, 0.67],
     cloudLitColor: [1.0, 0.92, 0.78],
-    hemiSky: '#89b0db',
-    hemiGround: '#534a3e',
-    fillColor: '#8db8e8',
-    hemiIntensity: 1.18,
-    fillIntensity: 0.42,
-    envIntensity: 0.68,
+    hemiSky: '#9fc6f0',
+    hemiGround: '#686158',
+    fillColor: '#9bc9ff',
+    hemiIntensity: 1.62,
+    fillIntensity: 0.88,
+    envIntensity: 0.98,
+    exposure: 1.08,
     mieTint: [0.85, 0.92, 1.00],
     sunTint: [1.00, 0.96, 0.90],
     shadowTint: [0.95, 0.99, 1.05],
@@ -90,12 +98,13 @@ const ATMOSPHERE_PRESET_LOOKS = {
     bandTint: [1.0, 0.42, 0.18],
     cloudShadowColor: [0.31, 0.24, 0.39],
     cloudLitColor: [1.0, 0.62, 0.36],
-    hemiSky: '#8678a8',
-    hemiGround: '#593b2c',
-    fillColor: '#8a6d9c',
-    hemiIntensity: 0.97,
-    fillIntensity: 0.48,
-    envIntensity: 0.62,
+    hemiSky: '#9694cc',
+    hemiGround: '#6f4e3e',
+    fillColor: '#889ee0',
+    hemiIntensity: 1.48,
+    fillIntensity: 1.05,
+    envIntensity: 0.92,
+    exposure: 1.16,
     mieTint: [1.00, 0.48, 0.22],
     sunTint: [1.00, 0.68, 0.38],
     shadowTint: [0.96, 0.94, 1.06],
@@ -265,42 +274,76 @@ async function initGame() {
     window.matchMedia && window.matchMedia('(pointer: coarse)').matches
   ) || window.innerWidth < 900;
 
-  loader?.setProgress(10, 'Инициализация WebGL и освещения...');
+  loader?.setProgress(10, 'Инициализация WebGPU / TSL и освещения...');
   await yieldFrame();
 
-  // 1. Renderer with WebGL fallback protection
+  // 1. Renderer with 3-tier fallback: WebGPU -> WebGL2 (Node/TSL) -> Legacy WebGL
+  let rendererCtx;
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({
+    rendererCtx = await createRendererContext({
       antialias: !isMobileLike,
-      powerPreference: 'high-performance',
     });
+    renderer = rendererCtx.renderer;
   } catch (err) {
     showFatalError(
       container,
-      'Не удалось инициализировать WebGL. Проверьте аппаратное ускорение в настройках браузера и обновите страницу.'
+      'Не удалось инициализировать WebGPU/WebGL. Проверьте аппаратное ускорение в настройках браузера и обновите страницу.'
     );
     return;
   }
+  const isNodeRenderer = Boolean(rendererCtx.isNodeRenderer);
+  const _urlParams = new URLSearchParams(location.search || '');
+  const _enableCsm = _urlParams.get('csm') !== '0';
+  const _enableGrass = _urlParams.get('grass') !== '0';
+  const _enableGtao = _urlParams.get('gtao') !== '0';
+  const _rawUrlQuality = (_urlParams.get('quality') || '').toLowerCase();
+  const _urlQualityOverride = ['low', 'medium', 'high', 'ultra'].includes(_rawUrlQuality) ? _rawUrlQuality : null;
+  function withQualityOverride(settings) {
+    if (!_urlQualityOverride) return settings;
+    const base = settings && typeof settings === 'object' ? { ...settings } : {};
+    base.quality = _urlQualityOverride;
+    base.postProcess = _urlQualityOverride !== 'low';
+    if (_urlQualityOverride === 'low') base.shadows = false;
+    return base;
+  }
+  window.__APEX_RENDERER_INFO__ = {
+    backendId: rendererCtx.backendId,
+    backendLabel: rendererCtx.backendLabel,
+    gpuName: rendererCtx.gpuName,
+    isNodeRenderer: rendererCtx.isNodeRenderer,
+    isWebGPU: rendererCtx.isWebGPU,
+  };
+  console.info(`[APEX DH-29] Renderer: ${rendererCtx.backendLabel} | GPU: ${rendererCtx.gpuName}`);
 
   let currentMaxDpr = isMobileLike ? 1.5 : 2.0;
   const initialDpr = Math.min(window.devicePixelRatio || 1, currentMaxDpr);
   renderer.setPixelRatio(initialDpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
+  if (!isNodeRenderer) {
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+  }
   container.appendChild(renderer.domElement);
 
-  const postProcess = new PostProcessPipeline(renderer, {
-    width: Math.max(1, window.innerWidth),
-    height: Math.max(1, window.innerHeight),
-    dpr: initialDpr,
-    enabled: false,
-  });
+  const postProcess = isNodeRenderer
+    ? new TSLPostProcessPipeline(rendererCtx, {
+        width: Math.max(1, window.innerWidth),
+        height: Math.max(1, window.innerHeight),
+        dpr: initialDpr,
+        enabled: false,
+        gtaoAllowed: _enableGtao,
+      })
+    : new PostProcessPipeline(renderer, {
+        width: Math.max(1, window.innerWidth),
+        height: Math.max(1, window.innerHeight),
+        dpr: initialDpr,
+        enabled: false,
+      });
 
   // 2. Scene, Unified Alpine Sky & Outdoor Sky-IBL
   const scene = new THREE.Scene();
@@ -311,12 +354,13 @@ async function initGame() {
   const sunOffset = activeSunDir.clone().multiplyScalar(115);
 
   let envRT = null;
-  function rebuildEnvMap(atmosphere = null, envIntensity = 0.68) {
+  function rebuildEnvMap(atmosphere = null, envIntensity = 0.96) {
     if (envRT) {
       envRT.dispose();
       envRT = null;
     }
-    const pmrem = new THREE.PMREMGenerator(renderer);
+    const pmrem = rendererCtx.createPMREMGenerator();
+    if (!pmrem) return;
     const alpineIBLScene = createAlpineIBLScene(THREE, activeSunDir, atmosphere ? { atmosphere } : {});
     envRT = pmrem.fromScene(alpineIBLScene, 0.04);
     scene.environment = envRT.texture;
@@ -327,7 +371,7 @@ async function initGame() {
   rebuildEnvMap();
 
   // 3. Synchronized Alpine Golden Hour Lighting with Texel-Snapped Dynamic Shadow Box
-  const hemiLight = new THREE.HemisphereLight('#7d9ec9', '#5f4632', 1.08);
+  const hemiLight = new THREE.HemisphereLight('#92b7e6', '#725946', 1.55);
   scene.add(hemiLight);
 
   const baseShadowMapSize = isMobileLike ? 1024 : 2048;
@@ -337,7 +381,7 @@ async function initGame() {
   let shadowExtent = baseShadowExtent;
   let shadowTexelWorld = (shadowExtent * 2) / shadowMapSize;
 
-  const sunLight = new THREE.DirectionalLight('#ffd196', 3.35);
+  const sunLight = new THREE.DirectionalLight('#ffd196', 3.15);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sunLight.shadow.camera.near = 2;
@@ -349,13 +393,42 @@ async function initGame() {
   sunLight.shadow.bias = -0.00025;
   sunLight.shadow.normalBias = 0.020;
   const baseShadowRadius = sunLight.shadow.radius;
+  let csmShadow = null;
+  let _lastCsmFov = 64;
+  if (isNodeRenderer && _enableCsm) {
+    const csmMapSize = isMobileLike ? 1024 : 2048;
+    sunLight.shadow.mapSize.set(csmMapSize, csmMapSize);
+    sunLight.shadow.bias = -0.00020;
+    sunLight.shadow.normalBias = 0.025;
+    sunLight.shadow.camera.far = 420;
+  }
   scene.add(sunLight);
   scene.add(sunLight.target);
+  if (isNodeRenderer && _enableCsm) {
+    try {
+      const { CSMShadowNode } = await import('three/addons/csm/CSMShadowNode.js');
+      csmShadow = new CSMShadowNode(sunLight, {
+        cascades: 3,
+        maxFar: 180,
+        mode: 'custom',
+        customSplitsCallback: (_n, _near, far, target) => {
+          target.push(18 / far, 65 / far, 1);
+        },
+        lightMargin: 120,
+      });
+      csmShadow.fade = false; // r178 bug guard: keep fade=false
+      sunLight.shadow.shadowNode = csmShadow;
+      console.info('[APEX DH-29] CSMShadowNode active (3 cascades: 18m / 65m / 180m)');
+    } catch (csmErr) {
+      console.warn('[APEX DH-29] CSMShadowNode init skipped:', csmErr?.message || csmErr);
+      csmShadow = null;
+    }
+  }
 
   // Cool-blue opposite fill/rim light (no shadows) so shaded left slope & FPV fork crown never crush to black
-  const fillLight = new THREE.DirectionalLight('#7ea6de', 0.42);
+  const fillLight = new THREE.DirectionalLight('#8ebaff', 0.95);
   fillLight.castShadow = false;
-  fillLight.position.set(-activeSunDir.x * 52, 38, -activeSunDir.z * 52);
+  fillLight.position.set(-activeSunDir.x * 52, 26, -activeSunDir.z * 52);
   scene.add(fillLight);
 
   // 4. Camera
@@ -411,6 +484,8 @@ async function initGame() {
   let alpineBirds = null;
   let photoMode = null;
   let v49World = null;
+  let alpineGrass = null;
+  let alpineScree = null;
   let tvReplay = null;
   let ui = null;
 
@@ -695,7 +770,10 @@ async function initGame() {
     hemiLight.intensity = look.hemiIntensity;
     fillLight.color.set(look.fillColor);
     fillLight.intensity = look.fillIntensity;
-    fillLight.position.set(-activeSunDir.x * 52, 38, -activeSunDir.z * 52);
+    fillLight.position.set(-activeSunDir.x * 52, 26, -activeSunDir.z * 52);
+    if (typeof look.exposure === 'number' && Number.isFinite(look.exposure)) {
+      renderer.toneMappingExposure = look.exposure;
+    }
 
     if (atm.fogColor !== undefined) {
       scene.fog.color.set(atm.fogColor);
@@ -722,12 +800,14 @@ async function initGame() {
     }
 
     terrainMaterial?.userData?.setSunDirection?.(activeSunDir);
+    alpineGrass?.setAtmosphere?.(activeSunDir, sunLight.color);
+    alpineScree?.setAtmosphere?.(activeSunDir);
     atmosphereVfx?.setSunDirection?.(activeSunDir);
     dustVfx?.setSunDirection?.(activeSunDir);
     dustVfx?.setAtmosphere?.(sunLight.color, scene.fog.color, activeSunDir);
     impactVfx?.setAtmosphere?.(sunLight.color, scene.fog.color, activeSunDir);
     atmosphereVfx?.setAtmosphere?.(sunLight.color, scene.fog.color, activeSunDir);
-    scenery?.setSunDirection?.(activeSunDir);
+    scenery?.setSunDirection?.(activeSunDir, sunLight.color);
     postProcess?.setSplitTone?.(look.shadowTint, look.highlightTint);
     rebuildEnvMap(atm, look.envIntensity);
     markShadowMapDirty();
@@ -775,6 +855,11 @@ async function initGame() {
       if (alpineBirds.group) scene.remove(alpineBirds.group);
       alpineBirds = null;
     }
+    if (tvReplay?.isActive?.()) {
+      tvReplay.stop();
+      ui?.setTVReplayMode?.(false);
+    }
+    postProcess?.reset?.();
     if (v49World) {
       v49World.dispose?.();
       v49World = null;
@@ -838,6 +923,7 @@ async function initGame() {
     // 4. Build scenery dressing & course tape for this track
     scenery = createTrailSceneryDressing(THREE, track, {
       sceneryStyle: cfg.sceneryStyle,
+      createFoliageTSL: isNodeRenderer ? createFoliageTSLMaterial : null,
     });
     scene.add(scenery.group);
 
@@ -862,6 +948,21 @@ async function initGame() {
 
     // 5. Sync atmosphere lighting, fog, sky dome, sun direction & IBL
     applyAtmosphere(cfg);
+    if (_enableGrass && !alpineGrass) {
+      alpineGrass = new AlpineGPUGrassField(THREE, scene, {
+        quality: currentQuality,
+        sunDir: activeSunDir,
+        sunColor: sunLight.color,
+      });
+    }
+    alpineGrass?.onTrackLoaded?.(track, { sunDir: activeSunDir, sunColor: sunLight.color });
+    if (_enableGrass && !alpineScree) {
+      alpineScree = new AlpineShoulderScreeField(THREE, scene, {
+        quality: currentQuality,
+        sunDir: activeSunDir,
+      });
+    }
+    alpineScree?.onTrackLoaded?.(track, { sunDir: activeSunDir });
 
     // 6. Update dependent subsystems with the new track reference
     if (physics) {
@@ -915,7 +1016,7 @@ async function initGame() {
     postProcess?.setHazeStrength?.(hazeStrength);
     backdrop?.setQuality?.(currentQuality);
     if (isUltraQuality) {
-      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const maxAniso = (rendererCtx.maxAnisotropy || 4);
       const terrainMat =
         track?.terrainMaterial ||
         track?.terrainMesh?.material ||
@@ -932,7 +1033,7 @@ async function initGame() {
 
     if (ui) {
       ui.setOnTVReplay?.(() => enterTVReplay());
-    applySettings(ui.getSettings?.());
+    applySettings(withQualityOverride(ui.getSettings?.()));
       ui.setActiveTrack?.(cfg, ghostSystem?.getSavedPBTime?.(cfg.id));
       refreshTrackRecordsAndPace();
     }
@@ -965,6 +1066,13 @@ async function initGame() {
   bikeRig.group = bikeRig.bikeRoot;
   bikeRig.group.rotation.order = 'YXZ';
   scene.add(bikeRig.group);
+  if (isNodeRenderer) {
+    const bikeTsl = applyBikeTSLPBRAndDirt(bikeRig);
+    if (bikeTsl?.uTrailDirt) {
+      bikeRig.setTrailDirtUniform?.(bikeTsl.uTrailDirt);
+    }
+    upgradeGroupSunsetRimTSL(bikeRig.group, { maxUpgrades: 6 });
+  }
 
   // 7. Physics Engine & Holographic Ghost PB (+ organic Silver Reference Ghost)
   loader?.setProgress(88, 'Настройка физики, звука и призрака...');
@@ -1278,10 +1386,13 @@ async function initGame() {
   const _tmpCamForward = new THREE.Vector3();
 
   function renderFrame(dtSec = 0.016) {
-    postParams.speedKmh = lastPhysicsState?.speedKmh || 0;
-    postParams.isFpv = gameState === 'playing' && cameraMode === 'fpv';
+    const tvActive = Boolean(tvReplay?.isActive?.());
+    const photoActiveNow = Boolean(photoMode?.isActive?.());
+    const livePlaying = gameState === 'playing' && !tvActive && !photoActiveNow;
+    postParams.speedKmh = livePlaying ? (lastPhysicsState?.speedKmh || 0) : 0;
+    postParams.isFpv = livePlaying && cameraMode === 'fpv';
     postParams.dt = dtSec;
-    if ((currentQuality === 'high' || currentQuality === 'ultra') && postProcess?.setUltraSceneParams) {
+    if ((currentQuality === 'medium' || currentQuality === 'high' || currentQuality === 'ultra') && postProcess?.setUltraSceneParams) {
       camera.updateMatrixWorld();
       _tmpSunVec.copy(camera.position).addScaledVector(activeSunDir, 500);
       _tmpSunVec.project(camera);
@@ -1289,18 +1400,22 @@ async function initGame() {
       const sunScreenY = (_tmpSunVec.y + 1) * 0.5;
 
       camera.getWorldDirection(_tmpCamForward);
-      const sunVisible = Math.max(0, Math.min(1, _tmpCamForward.dot(activeSunDir)));
+      const facing = Math.max(0, Math.min(1, (_tmpCamForward.dot(activeSunDir) + 0.12) / 1.12));
+      const offX = Math.max(0, Math.abs(sunScreenX - 0.5) - 0.55);
+      const offY = Math.max(0, Math.abs(sunScreenY - 0.5) - 0.55);
+      const screenFade = Math.max(0, 1.0 - Math.hypot(offX, offY) * 1.45);
+      const sunVisible = facing * screenFade;
 
       _tmpSunViewDir.copy(activeSunDir).transformDirection(camera.matrixWorldInverse);
       const ragdollActive = Boolean(ragdollSystem?.isActive?.());
-      const photoActive = Boolean(photoMode?.isActive?.());
-      const dofStrength = (currentQuality === 'ultra' && !photoActive && (gameState !== 'playing' || ragdollActive)) ? 1.0 : 0.0;
+      const dofStrength = (currentQuality === 'ultra' && !photoActiveNow && !tvActive && (gameState !== 'playing' || ragdollActive)) ? 1.0 : 0.0;
 
       postProcess.setUltraSceneParams({
         sunScreenX,
         sunScreenY,
         sunVisible,
         sunViewDir: _tmpSunViewDir,
+        sunColor: sunLight.color,
         dofStrength,
       });
     }
@@ -1417,7 +1532,7 @@ async function initGame() {
         // Organic mud/loam kicks when carving berms or braking hard at speed
         if (st.isGrounded && speedKmh > 28 && roostFactor > 0.35 && _visorMudCd <= 0) {
           const pwr = Math.min(1, roostFactor * (speedKmh / 65));
-          visorSplatter.emitMudSplatter(pwr, pwr > 0.65 ? 2 : 1);
+          visorSplatter.emitMudSplatter(pwr, (Math.random() - 0.5) * 1.4);
           _visorMudCd = 0.65 + (1 - pwr) * 0.85;
         }
         // Subtle alpine dust veil at high speed on dry trail
@@ -1454,7 +1569,7 @@ async function initGame() {
       const clampedPulse = Math.max(0, Math.min(1, bottomOut));
       postProcess?.triggerLandingPulse?.(clampedPulse);
       if (visorSplatter && cameraMode === 'fpv' && gameState === 'playing' && !st.crashed) {
-        visorSplatter.emitMudSplatter(clampedPulse * 0.9, clampedPulse > 0.65 ? 3 : 2);
+        visorSplatter.emitMudSplatter(clampedPulse * 0.9, (Math.random() - 0.5) * 1.2);
         visorSplatter.emitDustVeil(clampedPulse * 0.75);
       }
       postParams.landingPulse = Math.max(postParams.landingPulse, clampedPulse);
@@ -1654,6 +1769,9 @@ async function initGame() {
     atmosphereVfx?.reset?.();
     dustVfx.reset?.();
     impactVfx.reset?.();
+    trailSkidMarks?.reset?.();
+    visorSplatter?.clear?.();
+    postProcess?.reset?.();
     courseTapeSystem.reset?.();
     bikeDirtLevel = 0;
     bikeRig.resetDirt?.();
@@ -1690,6 +1808,7 @@ async function initGame() {
   function pauseGame() {
     if (gameState !== 'playing') return;
     suspendAudioSafe();
+    visorSplatter?.setFpvActive?.(false);
     gameState = 'paused';
     simAccumulator = 0;
     needsStaticRender = true;
@@ -1720,6 +1839,8 @@ async function initGame() {
     } else {
       bikeRig?.setRiderVisible?.(true);
     }
+    visorSplatter?.setFpvActive?.(false);
+    visorSplatter?.clear?.();
     photoMode.enter?.();
     ui?.setPhotoModeActive?.(true, photoMode.getParams?.());
     markShadowMapDirty();
@@ -1729,9 +1850,22 @@ async function initGame() {
   tvReplay = new TVReplayController(THREE, camera, {
     onExit: () => {
       ui?.setTVReplayMode?.(false);
-      if (gameState !== 'finished') {
+      if (gameState === 'finished') {
+        ui?.setFinishOverlayVisible?.(true);
+      } else {
         ui?.setFinishOverlayVisible?.(false);
       }
+      syncRiderVisibility();
+      if (lastPhysicsState) {
+        if (gameState === 'menu') {
+          applyMenuGroundedBikeTransform(lastPhysicsState);
+        } else {
+          applyBikeTransform(lastPhysicsState, 0);
+        }
+        bikeRig?.group?.updateMatrixWorld?.(true);
+      }
+      postProcess?.reset?.();
+      markShadowMapDirty();
       needsStaticRender = true;
     },
   });
@@ -1739,8 +1873,15 @@ async function initGame() {
   function enterTVReplay() {
     if (!tvReplay || !track) return;
     if (photoMode?.isActive?.()) exitPhotoMode();
+    visorSplatter?.setFpvActive?.(false);
+    visorSplatter?.clear?.();
+    postProcess?.reset?.();
     ui?.hideStartScreen?.();
-        ui?.setFinishOverlayVisible?.(false);
+    ui?.setFinishOverlayVisible?.(false);
+    ui?.setTVReplayMode?.(true);
+    if (bikeRig?.group) bikeRig.group.visible = true;
+    bikeRig?.setRiderVisible?.(true);
+    bikeRig?.setFpvArmsVisible?.(false);
     const samples = ghostSystem?.getLastRunSamples?.() || null;
     tvReplay.start(samples, track, {
       trackName: track?.config?.name || 'ROSELINE STAGE',
@@ -1782,6 +1923,10 @@ async function initGame() {
     atmosphereVfx?.reset?.();
     dustVfx.reset?.();
     impactVfx.reset?.();
+    trailSkidMarks?.reset?.();
+    visorSplatter?.setFpvActive?.(false);
+    visorSplatter?.clear?.();
+    postProcess?.reset?.();
     courseTapeSystem.reset?.();
     bikeDirtLevel = 0;
     bikeRig.resetDirt?.();
@@ -1844,6 +1989,9 @@ async function initGame() {
     cameraMode = cameraMode === 'fpv' ? 'chase' : 'fpv';
     ui.setCameraModeLabel(cameraMode);
     syncRiderVisibility();
+    if (cameraMode !== 'fpv' || gameState !== 'playing') {
+      visorSplatter?.setFpvActive?.(false);
+    }
     if (ragdollSystem.isActive()) {
       ragdollSystem.setHeadVisible(cameraMode !== 'fpv');
     }
@@ -1887,7 +2035,7 @@ async function initGame() {
       const targetShadowMapSize = isUltra ? (isMobileLike ? 2048 : 4096) : baseShadowMapSize;
       const targetShadowExtent = isUltra ? baseShadowExtent * 1.2 : baseShadowExtent;
       const targetShadowRadius = isUltra ? 2.6 : baseShadowRadius;
-      if (shadowMapSize !== targetShadowMapSize) {
+      if (shadowMapSize !== targetShadowMapSize && !isNodeRenderer) {
         shadowMapSize = targetShadowMapSize;
         sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
         if (sunLight.shadow.map) {
@@ -1895,7 +2043,7 @@ async function initGame() {
           sunLight.shadow.map = null;
         }
       }
-      if (shadowExtent !== targetShadowExtent) {
+      if (shadowExtent !== targetShadowExtent && !isNodeRenderer) {
         shadowExtent = targetShadowExtent;
         sunLight.shadow.camera.left = -shadowExtent;
         sunLight.shadow.camera.right = shadowExtent;
@@ -1905,14 +2053,20 @@ async function initGame() {
       }
       shadowTexelWorld = (shadowExtent * 2) / shadowMapSize;
       sunLight.shadow.radius = targetShadowRadius;
+      if (csmShadow?.lights) {
+        for (const l of csmShadow.lights) {
+          if (l?.shadow) l.shadow.radius = targetShadowRadius;
+        }
+      }
 
-      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const maxAniso = (rendererCtx.maxAnisotropy || 4);
       const terrainMat =
         track?.terrainMaterial ||
         track?.terrainMesh?.material ||
         terrainMaterial;
       postProcess?.setUltraMode?.(isUltra);
       terrainMat?.setUltraMode?.(isUltra, maxAniso);
+      terrainMat?.setQuality?.(quality);
       backdrop?.setUltraMode?.(isUltra);
       backdrop?.setQuality?.(quality);
       scenery?.setShadowQuality?.(quality);
@@ -1922,7 +2076,10 @@ async function initGame() {
       visorSplatter?.setQuality?.(quality);
       alpineBirds?.setQuality?.(quality);
       v49World?.setQuality?.(quality);
-      postProcess?.setSsaoEnabled?.(quality !== 'low');
+      alpineGrass?.setQuality?.(quality);
+      alpineScree?.setQuality?.(quality);
+      postProcess?.setQuality?.(quality);
+      postProcess?.setSsaoEnabled?.(quality === 'high' || quality === 'ultra');
       postProcess?.setHazeStrength?.(isUltra ? 0.36 : (quality === 'high' ? 0.28 : 0.0));
       markShadowMapDirty();
     }
@@ -2089,7 +2246,7 @@ async function initGame() {
   ui.setOnTVReplay?.(() => enterTVReplay());
   refreshTrackRecordsAndPace();
   ui.setMuted(isMuted);
-  applySettings(ui.getSettings?.());
+  applySettings(withQualityOverride(ui.getSettings?.()));
   ui.setCameraModeLabel(cameraMode);
   ui.showStartScreen();
   syncRiderVisibility();
@@ -2173,8 +2330,10 @@ async function initGame() {
     );
     wasPlayingBeforeContextLoss = false;
   }
-  renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
-  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+  if (!rendererCtx.isWebGPU) {
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+  }
 
   // Lightweight post-boot runtime error toast
   let lastToastAt = 0;
@@ -2196,6 +2355,9 @@ async function initGame() {
     renderer.setPixelRatio(dpr);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    if (csmShadow?.camera) {
+      csmShadow.updateFrustums();
+    }
     renderer.setSize(w, h);
     dustVfx.setPixelRatio?.(dpr);
     impactVfx.setPixelRatio?.(dpr);
@@ -2239,6 +2401,7 @@ async function initGame() {
     }
     hideContextLostBanner();
     window.removeEventListener('pointerdown', onFirstUserInteraction);
+    window.removeEventListener('touchstart', onFirstUserInteraction);
     window.removeEventListener('keydown', onFirstUserInteraction);
     window.removeEventListener('keydown', onPhotoModeKeyDown, true);
     window.removeEventListener('error', onRuntimeError);
@@ -2246,8 +2409,10 @@ async function initGame() {
     window.removeEventListener('orientationchange', onOrientationChange);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('pagehide', onPageHide);
-    renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
-    renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
+    if (!rendererCtx.isWebGPU) {
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
+    }
 
     audioVfx.dispose?.();
     dustVfx.dispose?.();
@@ -2258,6 +2423,14 @@ async function initGame() {
     photoMode?.dispose?.();
     tvReplay?.dispose?.();
     v49World?.dispose?.();
+    alpineGrass?.dispose?.();
+    alpineGrass = null;
+    alpineScree?.dispose?.();
+    alpineScree = null;
+    if (csmShadow && sunLight.parent) {
+      try { csmShadow.dispose(); } catch (_) {}
+    }
+    csmShadow = null;
     if (alpineBirds) {
       disposeTrackGroupNonSharedGeometries(alpineBirds.group, sharedAssetGeometries);
       alpineBirds.dispose?.();
@@ -2314,6 +2487,20 @@ async function initGame() {
   const _shadowFocus = new THREE.Vector3();
   function updateEnvironment(dt, st) {
     backdrop?.update(dt, st);
+
+    if (csmShadow) {
+      const tx = Number(st?.x) || 0;
+      const ty = (Number(st?.y) || 0) - 3;
+      const tz = (Number(st?.z) || 0) + 10;
+      sunLight.target.position.set(tx, ty, tz);
+      sunLight.position.set(tx + sunOffset.x, ty + sunOffset.y, tz + sunOffset.z);
+      sunLight.target.updateMatrixWorld();
+      if (csmShadow.camera && Math.abs(camera.fov - _lastCsmFov) > 1.0) {
+        _lastCsmFov = camera.fov;
+        csmShadow.updateFrustums();
+      }
+      return;
+    }
 
     _sunRight.crossVectors(_shadowWorldUp, activeSunDir);
     if (_sunRight.lengthSq() < 1e-6) {
@@ -2425,6 +2612,12 @@ async function initGame() {
       getGameState: () => gameState,
       getCameraMode: () => cameraMode,
       getV48Vfx: () => ({ trailSkidMarks, visorSplatter, postProcess }),
+      getV51Stats: () => ({
+        csmActive: Boolean(csmShadow),
+        csmCascades: csmShadow?.cascades || 0,
+        grass: alpineGrass?.getStats?.() || null,
+        postProcess: postProcess?.getSsaoStats?.() || null,
+      }),
       getPhysicsState: () => lastPhysicsState,
       getTrackCenterAtZ: (z) => track.getTrackCenterAtZ(z),
       getTrackSurfaceAt: (x, z) => track.getSurfaceAt(x, z),
@@ -2741,9 +2934,21 @@ async function initGame() {
         if (!st || !bikeRig?.group) return;
         bikeRig.group.position.set(st.x, st.y, st.z);
         bikeRig.group.rotation.order = 'YXZ';
-        bikeRig.group.rotation.set(st.pitch || 0, st.yaw || 0, st.roll || 0);
-        if (typeof bikeRig.setFirstPersonView === 'function') bikeRig.setFirstPersonView(false);
+        bikeRig.group.rotation.set(-(st.pitch || 0), (st.yaw || 0) + (st.whip || 0), -(st.roll || 0));
+        bikeRig.setRiderVisible?.(true);
+        bikeRig.setFpvArmsVisible?.(false);
         bikeRig.group.visible = true;
+        const speedMs = Number(st.speedMs ?? st.speed) || 0;
+        const isAir = (Number(st.airborne) || 0) > 0.25;
+        bikeUpdateOpts.speedMs = speedMs;
+        bikeUpdateOpts.wheelSpeedRad = isAir ? speedMs * 1.4 : speedMs / 0.37;
+        bikeUpdateOpts.steerAngle = (Number(st.steer) || 0) * 0.55;
+        bikeUpdateOpts.forkCompression = Number(st.fork) || 0.12;
+        bikeUpdateOpts.rearCompression = Number(st.rear) || 0.12;
+        bikeUpdateOpts.airborne = isAir;
+        bikeUpdateOpts.leanAngle = Number(st.roll) || 0;
+        bikeUpdateOpts.pedaling = !isAir && speedMs > 1.5;
+        bikeRig.update?.(tvReplay.paused ? 0 : repDt, bikeUpdateOpts);
         bikeRig.group.updateMatrixWorld(true);
       });
       v49World?.update?.(repDt, null);
@@ -2994,6 +3199,8 @@ async function initGame() {
       }
     }
         alpineBirds?.update?.(dt, camera.position, livingWorldTime);
+    alpineGrass?.update?.(dt, lastPhysicsState, bikeRig, livingWorldTime, livingWorldWindStrength);
+    alpineScree?.update?.(dt, lastPhysicsState, bikeRig);
     updateEnvironment(dt, lastPhysicsState);
     renderFrame(dt);
 
@@ -3015,8 +3222,12 @@ async function initGame() {
   applyMenuGroundedBikeTransform(lastPhysicsState);
   bikeRig.group.updateMatrixWorld(true);
   updateMenuCamera(0, lastPhysicsState);
+  alpineGrass?.update?.(0.016, lastPhysicsState, bikeRig, 0, livingWorldWindStrength);
+  alpineScree?.update?.(0.016, lastPhysicsState, bikeRig);
   updateEnvironment(0.016, lastPhysicsState);
-  try { renderer.compile(scene, camera); } catch {}
+  if (!isNodeRenderer && typeof renderer.compile === 'function') {
+    try { renderer.compile(scene, camera); } catch {}
+  }
   renderFrame(0.016);
 
   loader?.setProgress(100, 'Готово!');

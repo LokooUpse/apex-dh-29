@@ -737,13 +737,13 @@ export function buildRiderArms(THREE, opts = {}) {
   }), 'rider-arms-sunset-rim-jersey-v1'));
 
   const darkFabricMat = trackMat(applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.88,
+    color: 0x2d333f,
+    roughness: 0.84,
     metalness: 0.04,
   }), 'rider-arms-sunset-rim-darkfabric-v1'));
 
   const carbonShellMat = trackMat(applySunsetRimLight(new THREE.MeshPhysicalMaterial({
-    color: 0x262a34,
+    color: 0x323846,
     map: carbonTex.map,
     bumpMap: carbonTex.bumpMap,
     bumpScale: 0.0018,
@@ -752,12 +752,13 @@ export function buildRiderArms(THREE, opts = {}) {
     metalness: 0.22,
     clearcoat: 0.88,
     clearcoatRoughness: 0.14,
+    envMapIntensity: 1.15,
   }), 'rider-arms-sunset-rim-carbon-v1'));
 
   const tprBumperMat = trackMat(applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.62,
-    metalness: 0.08,
+    color: 0x2e3542,
+    roughness: 0.54,
+    metalness: 0.10,
   }), 'rider-arms-sunset-rim-tpr-v1'));
 
   const neopreneMat = trackMat(applySunsetRimLight(new THREE.MeshStandardMaterial({
@@ -770,8 +771,8 @@ export function buildRiderArms(THREE, opts = {}) {
   }), 'rider-arms-sunset-rim-neoprene-v1'));
 
   const velcroStrapMat = trackMat(applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.9,
+    color: 0x2c323e,
+    roughness: 0.86,
     metalness: 0.05,
   }), 'rider-arms-sunset-rim-velcro-v1'));
 
@@ -805,19 +806,20 @@ export function buildRiderArms(THREE, opts = {}) {
   }), 'rider-arms-sunset-rim-gloveback-v1'));
 
   const glovePalmMat = trackMat(applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.92,
+    color: 0x2d333f,
+    roughness: 0.88,
     metalness: 0.02,
   }), 'rider-arms-sunset-rim-glovepalm-v1'));
 
   const gloveKnuckleTprMat = trackMat(applySunsetRimLight(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
-    roughness: 0.44,
-    metalness: 0.15,
+    color: 0x303644,
+    roughness: 0.38,
+    metalness: 0.18,
+    envMapIntensity: 1.12,
   }), 'rider-arms-sunset-rim-gloveknuckle-v1'));
 
   const siliconeTipMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x22262e,
+    color: 0x2e3542,
     roughness: 0.25,
     metalness: 0.08,
   }));

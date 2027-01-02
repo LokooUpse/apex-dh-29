@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from './TSLMaterialUtils.js';
+import { buildInstancedQuadGeometry, createDustSprayTSL, createClodInstancedTSL } from './TSLVfxShaders.js';
 /**
  * TrailDustSprayVFX.js
  *
@@ -47,16 +49,16 @@ const DUST_SURFACE_COLORS = Object.freeze({
 const CLOD_SURFACE_COLORS = Object.freeze({
   dirt: [0.13, 0.08, 0.045],       // rich dark wet-loam clods for crisp contrast over golden dust
   berm: [0.17, 0.095, 0.055],      // packed dark terracotta berm loam
-  rock: [0.56, 0.58, 0.62],        // crisp sunlit light-grey slate pebbles
-  rock_garden: [0.52, 0.54, 0.58], // weathered alpine rock-garden shale
+  rock: [0.34, 0.31, 0.28],        // v53.2: earthy weathered alpine slate pebbles (no white sparks)
+  rock_garden: [0.32, 0.29, 0.26], // weathered alpine rock-garden shale
   wood: [0.38, 0.25, 0.13],        // rich cedar wood chips
   bridge: [0.38, 0.25, 0.13],      // bridge cedar chips
   wallride: [0.36, 0.24, 0.12],    // wallride wood chips
   offtrack: [0.18, 0.13, 0.08],    // deep dark forest humus clods
 });
 
-const PEBBLE_COLOR = Object.freeze([0.76, 0.77, 0.79]);       // sharp light-grey alpine gravel flecks
-const PINE_NEEDLE_COLOR = Object.freeze([0.52, 0.28, 0.09]);  // crisp russet-amber pine needles
+const PEBBLE_COLOR = Object.freeze([0.36, 0.30, 0.24]);       // v53.2: warm earthy gravel (eliminates white dead-pixel dots)
+const PINE_NEEDLE_COLOR = Object.freeze([0.46, 0.25, 0.09]);  // crisp russet-amber pine needles
 
 function resolveSurfaceKey(raw) {
   if (typeof raw !== 'string') return 'dirt';
@@ -476,7 +478,8 @@ const DUST_FRAGMENT_SHADER = /* glsl */ `
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     vec3 sunDirN = normalize(uSunDir3);
     float cosTheta = clamp(dot(viewDir, sunDirN), 0.0, 1.0);
-    float forwardScatter = pow(cosTheta, 2.2) * 0.72 + pow(cosTheta, 6.0) * 0.42;
+    float scatterGate = smoothstep(0.35, 0.90, cosTheta);
+    float forwardScatter = (pow(max(cosTheta, 0.0001), 2.2) * 0.56 + pow(max(cosTheta, 0.0001), 6.0) * 0.34) * scatterGate;
     float edgeTranslucency = (1.0 - smoothstep(0.14, 0.72, mask)) * smoothstep(0.02, 0.22, mask);
 
     vec3 scatterColor = mix(amberMidScatter, goldenHighlight, 0.55 + 0.45 * edgeTranslucency);
@@ -543,22 +546,22 @@ const CLOD_INSTANCED_FRAGMENT_SHADER = /* glsl */ `
     vec3 l = normalize(uSunDir3);
     vec3 v = normalize(cameraPosition - vWorldPos);
 
-    // Wrapped Alpine Golden Hour diffuse + crisp sunlit sky/ground hemisphere contrast
-    float ndl = clamp((dot(n, l) + 0.38) / 1.38, 0.0, 1.0);
+    // v53.2: Grounded earthy diffuse + warm bounce (clods never glow bright white in shadow)
+    float ndl = clamp((dot(n, l) + 0.30) / 1.30, 0.0, 1.0);
     float hemi = n.y * 0.5 + 0.5;
-    vec3 skyFill = vec3(0.56, 0.55, 0.54) * hemi;
-    vec3 groundBounce = vec3(0.42, 0.30, 0.19) * (1.0 - hemi);
-    vec3 sunLight = uSunColor * (ndl * 0.92);
+    vec3 skyFill = vec3(0.38, 0.36, 0.34) * hemi;
+    vec3 groundBounce = vec3(0.34, 0.24, 0.15) * (1.0 - hemi);
+    vec3 sunLight = uSunColor * (ndl * 0.76);
 
-    // Golden-amber backlit rim so dark wet-loam clods, light-grey gravel, and pine needles pop against dust
     float ndv = max(dot(n, v), 0.0);
-    float fresnel = pow(1.0 - ndv, 2.2);
-    float backRim = fresnel * max(dot(-l, v) * 0.5 + 0.5, 0.0);
-    vec3 goldenRim = vec3(0.949, 0.702, 0.486); // #f2b37c
-    vec3 rimGlow = mix(uSunColor, goldenRim, 0.55) * backRim * 0.34;
+    float fresnel = pow(max(1.0 - ndv, 0.0001), 2.6);
+    float backMask = smoothstep(0.25, 0.92, dot(-l, v));
+    float backRim = fresnel * backMask;
+    vec3 goldenRim = vec3(0.88, 0.62, 0.38);
+    vec3 rimGlow = mix(uSunColor, goldenRim, 0.55) * backRim * 0.18;
 
-    vec3 dustHaze = vec3(0.28, 0.20, 0.14);
-    vec3 col = vColor * (sunLight * 0.90 + skyFill * 0.22 + groundBounce * 0.14 + 0.04) + rimGlow;
+    vec3 dustHaze = vec3(0.24, 0.17, 0.12);
+    vec3 col = vColor * (sunLight * 0.82 + skyFill * 0.20 + groundBounce * 0.14 + 0.03) + rimGlow;
     col = mix(col, dustHaze, 0.02 + (1.0 - vAlpha) * 0.05);
 
     float edgeSoft = smoothstep(0.0, 0.18, ndv);
@@ -708,6 +711,15 @@ export class TrailDustSprayVFX {
     if (len2 > 1e-4) {
       this._sunDir2.set(this._sunDir3.x / len2, this._sunDir3.y / len2);
     }
+    if (this.dustMaterial?.uniforms?.uSunDir3) {
+      this.dustMaterial.uniforms.uSunDir3.value.copy(this._sunDir3);
+    }
+    if (this.dustMaterial?.uniforms?.uSunDir) {
+      this.dustMaterial.uniforms.uSunDir.value.copy(this._sunDir2);
+    }
+    if (this.clodMaterial?.uniforms?.uSunDir3) {
+      this.clodMaterial.uniforms.uSunDir3.value.copy(this._sunDir3);
+    }
   }
 
   /**
@@ -765,46 +777,73 @@ export class TrailDustSprayVFX {
       this._dustAgeNorm[i] = 0.0;
     }
 
-    this.dustGeometry = new THREE.BufferGeometry();
-    this.dustGeometry.setAttribute('position', new THREE.BufferAttribute(this._dustPositions, 3));
-    this.dustGeometry.setAttribute('aSize', new THREE.BufferAttribute(this._dustSizes, 1));
-    this.dustGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(this._dustAlphas, 1));
-    this.dustGeometry.setAttribute('aRotation', new THREE.BufferAttribute(this._dustRotations, 1));
-    this.dustGeometry.setAttribute('aGroundDist', new THREE.BufferAttribute(this._dustGroundDist, 1));
-    this.dustGeometry.setAttribute('aAgeNorm', new THREE.BufferAttribute(this._dustAgeNorm, 1));
-    this.dustGeometry.setAttribute('aColor', new THREE.BufferAttribute(this._dustColors, 3));
-
     const sunColor = options.sunColor
       ? new THREE.Color(options.sunColor)
       : new THREE.Color(0xffdfa8);
 
-    this.dustMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        uMap: { value: this.dustTexture },
-        uSunColor: { value: sunColor },
-        uSunDir: { value: this._sunDir2 },
-        uSunDir3: { value: this._sunDir3 },
-        uPixelRatio: { value: this._pixelRatio },
-        uProjScale: { value: this._projScale },
-      },
-      vertexShader: DUST_VERTEX_SHADER,
-      fragmentShader: DUST_FRAGMENT_SHADER,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-    });
+    const useNodeDust = isNodeRendererActive();
+    if (useNodeDust) {
+      const built = buildInstancedQuadGeometry(THREE, n, {
+        aPos: { array: this._dustPositions, itemSize: 3, dynamic: true },
+        aSize: { array: this._dustSizes, itemSize: 1, dynamic: true },
+        aAlpha: { array: this._dustAlphas, itemSize: 1, dynamic: true },
+        aRotation: { array: this._dustRotations, itemSize: 1, dynamic: true },
+        aGroundDist: { array: this._dustGroundDist, itemSize: 1, dynamic: true },
+        aAgeNorm: { array: this._dustAgeNorm, itemSize: 1, dynamic: true },
+        aColor: { array: this._dustColors, itemSize: 3, dynamic: true },
+      });
+      this.dustGeometry = built.geometry;
+      this.dustMaterial = createDustSprayTSL({
+        dustTexture: this.dustTexture,
+        sunColor,
+        sunDir2: this._sunDir2,
+        sunDir3: this._sunDir3,
+        pixelRatio: this._pixelRatio,
+        projScale: this._projScale,
+        ageAttrName: 'aAgeNorm',
+      });
+      this._dustStepFrame = 0;
+      this._dustActiveCount = 0;
+      this._clodActiveCount = 0;
+      this.dustPoints = new THREE.Mesh(this.dustGeometry, this.dustMaterial);
+    } else {
+      this.dustGeometry = new THREE.BufferGeometry();
+      this.dustGeometry.setAttribute('position', new THREE.BufferAttribute(this._dustPositions, 3));
+      this.dustGeometry.setAttribute('aSize', new THREE.BufferAttribute(this._dustSizes, 1));
+      this.dustGeometry.setAttribute('aAlpha', new THREE.BufferAttribute(this._dustAlphas, 1));
+      this.dustGeometry.setAttribute('aRotation', new THREE.BufferAttribute(this._dustRotations, 1));
+      this.dustGeometry.setAttribute('aGroundDist', new THREE.BufferAttribute(this._dustGroundDist, 1));
+      this.dustGeometry.setAttribute('aAgeNorm', new THREE.BufferAttribute(this._dustAgeNorm, 1));
+      this.dustGeometry.setAttribute('aColor', new THREE.BufferAttribute(this._dustColors, 3));
 
-    const dynUsage = THREE.DynamicDrawUsage;
-    if (dynUsage !== undefined && this.dustGeometry && this.dustGeometry.attributes) {
-      const attrs = this.dustGeometry.attributes;
-      for (const k in attrs) {
-        if (attrs[k] && typeof attrs[k].setUsage === 'function') attrs[k].setUsage(dynUsage);
+      this.dustMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uMap: { value: this.dustTexture },
+          uSunColor: { value: sunColor },
+          uSunDir: { value: this._sunDir2 },
+          uSunDir3: { value: this._sunDir3 },
+          uPixelRatio: { value: this._pixelRatio },
+          uProjScale: { value: this._projScale },
+        },
+        vertexShader: DUST_VERTEX_SHADER,
+        fragmentShader: DUST_FRAGMENT_SHADER,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+
+      const dynUsage = THREE.DynamicDrawUsage;
+      if (dynUsage !== undefined && this.dustGeometry && this.dustGeometry.attributes) {
+        const attrs = this.dustGeometry.attributes;
+        for (const k in attrs) {
+          if (attrs[k] && typeof attrs[k].setUsage === 'function') attrs[k].setUsage(dynUsage);
+        }
       }
+      this._dustStepFrame = 0;
+      this._dustActiveCount = 0;
+      this._clodActiveCount = 0;
+      this.dustPoints = new THREE.Points(this.dustGeometry, this.dustMaterial);
     }
-    this._dustStepFrame = 0;
-    this._dustActiveCount = 0;
-    this._clodActiveCount = 0;
-    this.dustPoints = new THREE.Points(this.dustGeometry, this.dustMaterial);
     this.dustPoints.frustumCulled = false;
     this.dustPoints.renderOrder = 4;
     this.dustPoints.visible = false;
@@ -854,7 +893,7 @@ export class TrailDustSprayVFX {
       ? new THREE.Color(options.sunColor)
       : new THREE.Color(0xffdfa8);
 
-    this.clodMaterial = new THREE.ShaderMaterial({
+    this.clodMaterial = (isNodeRendererActive() && createClodInstancedTSL({ sunColor, sunDir3: this._sunDir3, crisp: false })) || new THREE.ShaderMaterial({
       uniforms: {
         uSunColor: { value: sunColor },
         uSunDir3: { value: this._sunDir3 },
@@ -1005,9 +1044,9 @@ export class TrailDustSprayVFX {
       this._clodAspectY[i] = 4.00 + Math.random() * 2.00;
       baseRgb = PINE_NEEDLE_COLOR;
       spinRange = 36.0;
-    } else if (typeRoll < 0.50) {
-      // Sharp light-grey alpine gravel flecks catching golden sunset rim light
-      this._clodSizes[i] = isChunk ? (0.028 + Math.random() * 0.018) : (0.017 + Math.random() * 0.012);
+    } else if (typeRoll < 0.44) {
+      // v53.2: Earthy alpine gravel chips sized above sub-pixel range so they never read as dead pixels
+      this._clodSizes[i] = isChunk ? (0.032 + Math.random() * 0.018) : (0.025 + Math.random() * 0.012);
       this._clodAspectX[i] = 0.72 + Math.random() * 0.32;
       this._clodAspectY[i] = 0.92 + Math.random() * 0.36;
       baseRgb = PEBBLE_COLOR;
@@ -1050,6 +1089,10 @@ export class TrailDustSprayVFX {
     const clampedDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0
       ? (dt > 0.05 ? 0.05 : dt)
       : 0.0;
+
+    if (clampedDt > 0 && this.dustMaterial?.uniforms?.uTime) {
+      this.dustMaterial.uniforms.uTime.value += clampedDt;
+    }
 
     // 1. Update existing particles even if state/bikeRig/camera are null.
     let dustDirty = this._stepDust(clampedDt);
@@ -1206,7 +1249,9 @@ export class TrailDustSprayVFX {
         const lockDustBoost = isRearLock ? (1.28 + lockExcess * 0.55) : 1.0;
         const loadRateScale = 1.0 + Math.min(0.75, slipLoadBoost * 0.45 + (isHardBraking ? loadNorm * 0.18 : 0.0));
         const surfaceDustScale = surfaceKey === 'wood' ? 0.62 : (surfaceKey === 'rock_garden' ? 0.85 : 1.0);
-        const dustRate = (75.0 + intensity * 130.0) * carveBrakeBoost * lockDustBoost * loadRateScale * surfaceDustScale;
+        const cruiseFactor = Math.min(1.0, Math.max(0.0, (speedKmh - DUST_MIN_SPEED_KMH) / 14.0));
+        const actionBoost = (isCarving || isHardBraking) ? 1.0 : (0.42 + cruiseFactor * 0.24);
+        const dustRate = (38.0 + intensity * 145.0) * actionBoost * carveBrakeBoost * lockDustBoost * loadRateScale * surfaceDustScale;
         this._dustEmitAccum += dustRate * clampedDt;
         const dustToSpawn = this._dustEmitAccum | 0;
         if (dustToSpawn > 0) {
@@ -1224,7 +1269,14 @@ export class TrailDustSprayVFX {
           dustDirty = true;
         }
 
-        // Continuous flying chunky dirt clod / gravel / wood chip spray.
+        // v53.2: Gate continuous clod roost so slow straight rolling (~17 km/h) doesn't spit isolated specks
+        const allowClodRoost = speedKmh > 22.0 || isCarving || isHardBraking || isRearLock || isWetRootSpray;
+        if (!allowClodRoost) {
+          this._clodEmitAccum = 0.0;
+        } else {
+        const lowSpeedFade = (isCarving || isHardBraking || isRearLock || isWetRootSpray)
+          ? 1.0
+          : Math.min(1.0, Math.max(0.0, (speedKmh - 18.0) / 10.0));
         const roostFactor =
           (isCarving ? 1.32 : 0.0) +
           (isHardBraking ? 1.45 : 0.0) +
@@ -1234,7 +1286,7 @@ export class TrailDustSprayVFX {
           slipLoadBoost * 0.55;
         const lockClodBoost = isRearLock ? (1.48 + lockExcess * 0.78) : 1.0;
         const surfaceClodScale = surfaceKey === 'wood' ? 0.45 : (surfaceKey === 'rock_garden' ? 1.22 : 1.18);
-        const clodRate = (18.0 + intensity * 52.0 * roostFactor) * lockClodBoost * loadRateScale * surfaceClodScale;
+        const clodRate = (18.0 + intensity * 52.0 * roostFactor) * lockClodBoost * loadRateScale * surfaceClodScale * lowSpeedFade;
         this._clodEmitAccum += clodRate * clampedDt;
         const clodToSpawn = this._clodEmitAccum | 0;
         if (clodToSpawn > 0) {
@@ -1250,6 +1302,7 @@ export class TrailDustSprayVFX {
             );
           }
           clodDirty = true;
+        }
         }
       } else if (!grounded) {
         this._dustEmitAccum = 0.0;
@@ -1309,7 +1362,7 @@ export class TrailDustSprayVFX {
 
     // 3. Zero-waste GPU uploads: only flag buffers when active or transitioning to inactive.
     if (dustDirty && this.dustGeometry) {
-      this.dustGeometry.attributes.position.needsUpdate = true;
+      (this.dustGeometry.attributes.aPos || this.dustGeometry.attributes.position).needsUpdate = true;
       this.dustGeometry.attributes.aSize.needsUpdate = true;
       this.dustGeometry.attributes.aAlpha.needsUpdate = true;
       this.dustGeometry.attributes.aRotation.needsUpdate = true;
@@ -1550,7 +1603,7 @@ export class TrailDustSprayVFX {
         this._dustGroundY[i] = 0.0;
       }
       if (this.dustGeometry) {
-        this.dustGeometry.attributes.position.needsUpdate = true;
+        (this.dustGeometry.attributes.aPos || this.dustGeometry.attributes.position).needsUpdate = true;
         this.dustGeometry.attributes.aSize.needsUpdate = true;
         this.dustGeometry.attributes.aAlpha.needsUpdate = true;
         this.dustGeometry.attributes.aRotation.needsUpdate = true;

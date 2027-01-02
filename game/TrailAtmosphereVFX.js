@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from './TSLMaterialUtils.js';
+import { buildInstancedQuadGeometry, createForestMotesTSL, createFallingNeedlesTSL, createGodRaysTSL, createWindRibbonsTSL } from './TSLVfxShaders.js';
 /**
  * TrailAtmosphereVFX.js
  * Persistent tire skidmarks, sunlit alpine forest motes, volumetric god-ray sun shafts,
@@ -1062,35 +1064,52 @@ export class TrailAtmosphereVFX {
       }
     }
 
-    this._moteGeom = new THREE.BufferGeometry();
-    this._motePosAttr = new THREE.BufferAttribute(this._motePositions, 3);
-    this._motePosAttr.setUsage(THREE.DynamicDrawUsage);
-    this._moteGeom.setAttribute('position', this._motePosAttr);
-    this._moteGeom.setAttribute('color', new THREE.BufferAttribute(this._moteColors, 3));
-    this._moteGeom.setAttribute('aSize', new THREE.BufferAttribute(this._moteSizes, 1));
-    this._moteGeom.setAttribute('aPhase', new THREE.BufferAttribute(this._motePhase, 1));
-    this._moteGeom.setAttribute('aKind', new THREE.BufferAttribute(this._moteKinds, 1));
-
     this._moteTexture = null;
+    if (isNodeRendererActive()) {
+      const built = buildInstancedQuadGeometry(THREE, this._moteCount, {
+        aPos: { array: this._motePositions, itemSize: 3, dynamic: true },
+        aCol: { array: this._moteColors, itemSize: 3 },
+        aSize: { array: this._moteSizes, itemSize: 1 },
+        aPhase: { array: this._motePhase, itemSize: 1 },
+        aKind: { array: this._moteKinds, itemSize: 1 },
+      });
+      this._moteGeom = built.geometry;
+      this._motePosAttr = built.attributes.aPos;
+      this._moteMat = createForestMotesTSL({
+        pixelRatio: this._pixelRatio,
+        opacity: this._moteOpacity,
+        sunDir: this._sunDir,
+      });
+      this._motes = new THREE.Mesh(this._moteGeom, this._moteMat);
+    } else {
+      this._moteGeom = new THREE.BufferGeometry();
+      this._motePosAttr = new THREE.BufferAttribute(this._motePositions, 3);
+      this._motePosAttr.setUsage(THREE.DynamicDrawUsage);
+      this._moteGeom.setAttribute('position', this._motePosAttr);
+      this._moteGeom.setAttribute('color', new THREE.BufferAttribute(this._moteColors, 3));
+      this._moteGeom.setAttribute('aSize', new THREE.BufferAttribute(this._moteSizes, 1));
+      this._moteGeom.setAttribute('aPhase', new THREE.BufferAttribute(this._motePhase, 1));
+      this._moteGeom.setAttribute('aKind', new THREE.BufferAttribute(this._moteKinds, 1));
 
-    this._moteMat = new THREE.ShaderMaterial({
-      vertexShader: MOTE_VERT,
-      fragmentShader: MOTE_FRAG,
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: this._pixelRatio },
-        uOpacity: { value: this._moteOpacity },
-        uSunDir: { value: new THREE.Vector3(this._sunDir.x, this._sunDir.y, this._sunDir.z) },
-        uUltraBoost: { value: 0 },
-      },
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      blending: THREE.AdditiveBlending,
-    });
+      this._moteMat = new THREE.ShaderMaterial({
+        vertexShader: MOTE_VERT,
+        fragmentShader: MOTE_FRAG,
+        uniforms: {
+          uTime: { value: 0 },
+          uPixelRatio: { value: this._pixelRatio },
+          uOpacity: { value: this._moteOpacity },
+          uSunDir: { value: new THREE.Vector3(this._sunDir.x, this._sunDir.y, this._sunDir.z) },
+          uUltraBoost: { value: 0 },
+        },
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        blending: THREE.AdditiveBlending,
+      });
 
-    this._motes = new THREE.Points(this._moteGeom, this._moteMat);
+      this._motes = new THREE.Points(this._moteGeom, this._moteMat);
+    }
     this._motes.name = 'SunlitForestMotes';
     this._motes.frustumCulled = false;
     this._motes.renderOrder = 5;
@@ -1227,32 +1246,50 @@ export class TrailAtmosphereVFX {
       }
     }
 
-    this._needleGeom = new THREE.BufferGeometry();
-    this._needleGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    this._needleGeom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this._needleGeom.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-    this._needleGeom.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
-    this._needleGeom.setAttribute('aFallSpeed', new THREE.BufferAttribute(fallSpeeds, 1));
-    this._needleGeom.setAttribute('aDrift', new THREE.BufferAttribute(drifts, 1));
+    if (isNodeRendererActive()) {
+      const built = buildInstancedQuadGeometry(THREE, this._needleCount, {
+        aPos: { array: positions, itemSize: 3 },
+        aCol: { array: colors, itemSize: 3 },
+        aSize: { array: sizes, itemSize: 1 },
+        aPhase: { array: phases, itemSize: 1 },
+        aFallSpeed: { array: fallSpeeds, itemSize: 1 },
+        aDrift: { array: drifts, itemSize: 1 },
+      });
+      this._needleGeom = built.geometry;
+      this._needleMat = createFallingNeedlesTSL({
+        pixelRatio: this._pixelRatio,
+        opacity: this._needleOpacity,
+        volumeSize: new THREE.Vector3(this._needleVolumeX, this._needleVolumeY, this._needleVolumeZ),
+      });
+      this._needlePoints = new THREE.Mesh(this._needleGeom, this._needleMat);
+    } else {
+      this._needleGeom = new THREE.BufferGeometry();
+      this._needleGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      this._needleGeom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      this._needleGeom.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+      this._needleGeom.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+      this._needleGeom.setAttribute('aFallSpeed', new THREE.BufferAttribute(fallSpeeds, 1));
+      this._needleGeom.setAttribute('aDrift', new THREE.BufferAttribute(drifts, 1));
 
-    this._needleMat = new THREE.ShaderMaterial({
-      vertexShader: NEEDLE_VERT,
-      fragmentShader: NEEDLE_FRAG,
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: this._pixelRatio },
-        uOpacity: { value: this._needleOpacity },
-        uCameraPos: { value: new THREE.Vector3(0, 0, 0) },
-        uVolumeSize: { value: new THREE.Vector3(this._needleVolumeX, this._needleVolumeY, this._needleVolumeZ) },
-      },
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      blending: THREE.NormalBlending,
-    });
+      this._needleMat = new THREE.ShaderMaterial({
+        vertexShader: NEEDLE_VERT,
+        fragmentShader: NEEDLE_FRAG,
+        uniforms: {
+          uTime: { value: 0 },
+          uPixelRatio: { value: this._pixelRatio },
+          uOpacity: { value: this._needleOpacity },
+          uCameraPos: { value: new THREE.Vector3(0, 0, 0) },
+          uVolumeSize: { value: new THREE.Vector3(this._needleVolumeX, this._needleVolumeY, this._needleVolumeZ) },
+        },
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        blending: THREE.NormalBlending,
+      });
 
-    this._needlePoints = new THREE.Points(this._needleGeom, this._needleMat);
+      this._needlePoints = new THREE.Points(this._needleGeom, this._needleMat);
+    }
     this._needlePoints.name = 'FallingPineNeedles';
     this._needlePoints.frustumCulled = false;
     this._needlePoints.renderOrder = 4;
@@ -1414,7 +1451,7 @@ export class TrailAtmosphereVFX {
     this._godRayGeom.setAttribute('aIntensity', new THREE.BufferAttribute(this._godRayIntensities, 1));
     this._godRayGeom.setIndex(new THREE.BufferAttribute(this._godRayIndices, 1));
 
-    this._godRayMat = new THREE.ShaderMaterial({
+    this._godRayMat = (isNodeRendererActive() && createGodRaysTSL({ opacity: this._godRayOpacity })) || new THREE.ShaderMaterial({
       vertexShader: GOD_RAY_VERT,
       fragmentShader: GOD_RAY_FRAG,
       uniforms: {
@@ -1656,7 +1693,7 @@ export class TrailAtmosphereVFX {
     this._windGeom.setAttribute('aAlpha', this._windAlphaAttr);
     this._windGeom.setIndex(new THREE.BufferAttribute(this._windIndices, 1));
 
-    this._windMat = new THREE.ShaderMaterial({
+    this._windMat = (isNodeRendererActive() && createWindRibbonsTSL()) || new THREE.ShaderMaterial({
       vertexShader: WIND_RIBBON_VERT,
       fragmentShader: WIND_RIBBON_FRAG,
       uniforms: {
@@ -1866,7 +1903,7 @@ export class TrailAtmosphereVFX {
     if (this._needlePoints && this._needleGeom) {
       const targetNeedles = q === 'low' ? 0 : (q === 'medium' ? 60 : (isUltra ? 140 : 100));
       this._needleActiveCount = Math.min(this._needleMaxCount, targetNeedles);
-      this._needleGeom.setDrawRange(0, this._needleActiveCount);
+      if (this._needleGeom.isInstancedBufferGeometry) { this._needleGeom.instanceCount = this._needleActiveCount; } else { this._needleGeom.setDrawRange(0, this._needleActiveCount); }
       this._needlePoints.visible = this._needleActiveCount > 0;
     }
 

@@ -349,6 +349,7 @@ export class BikeAudioAndVFX {
    * so restarting mid-air never fires a phantom landing thud or camera dip.
    */
   resetState(initialFov) {
+    this._bridgeCreakCooldown = 0;
     this._prevGrounded = true;
     this._prevCrashed = false;
     this._landingDip = 0;

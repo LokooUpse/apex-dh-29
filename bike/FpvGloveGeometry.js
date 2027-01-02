@@ -170,10 +170,10 @@ function createBackhandMeshTextures(THREE) {
   const mData = imgMap.data;
   const rData = imgRough.data;
 
-  // Base #242933 => (36, 41, 51)
-  const baseR = 36;
-  const baseG = 41;
-  const baseB = 51;
+  // v53.2: Lift to #2e3542 so mesh pores & stitching read clearly in shadow
+  const baseR = 46;
+  const baseG = 53;
+  const baseB = 66;
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -311,9 +311,9 @@ function createSuedePalmTextures(THREE) {
   const mData = imgMap.data;
   const rData = imgRough.data;
 
-  const baseR = 45;
-  const baseG = 49;
-  const baseB = 58;
+  const baseR = 56;
+  const baseG = 62;
+  const baseB = 74;
   const perfPitch = 16;
 
   for (let y = 0; y < H; y++) {
@@ -746,12 +746,13 @@ export function createSharedFpvGloveAssets(THREE) {
 
   const tprArmorMat = applySunsetRimLight(
     new THREE.MeshStandardMaterial({
-      color: 0x1e232c,
+      color: 0x2e3542,
       normalMap: textures.tpr.normalMap,
       normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: textures.tpr.roughnessMap,
-      roughness: 0.42,
-      metalness: 0.18,
+      roughness: 0.36,
+      metalness: 0.24,
+      envMapIntensity: 1.15,
     }),
     'fpv-glove-tpr-rim-v2',
     { intensity: 0.34, power: 2.40 }
@@ -760,9 +761,9 @@ export function createSharedFpvGloveAssets(THREE) {
 
   const neopreneMat = applySunsetRimLight(
     new THREE.MeshStandardMaterial({
-      color: 0x1a1e26,
-      roughness: 0.90,
-      metalness: 0.02,
+      color: 0x292f3b,
+      roughness: 0.86,
+      metalness: 0.03,
       side: THREE.FrontSide,
       bumpMap: textures.backhand.bumpMap,
       bumpScale: 0.0008,
@@ -774,9 +775,9 @@ export function createSharedFpvGloveAssets(THREE) {
 
   const velcroMat = applySunsetRimLight(
     new THREE.MeshStandardMaterial({
-      color: 0x15181f,
-      roughness: 0.92,
-      metalness: 0.01,
+      color: 0x252b36,
+      roughness: 0.88,
+      metalness: 0.02,
       side: THREE.FrontSide,
     }),
     'fpv-glove-velcro-rim-v4',
@@ -785,16 +786,16 @@ export function createSharedFpvGloveAssets(THREE) {
   velcroMat.name = 'GloveVelcro';
 
   const cuffHemMat = new THREE.MeshStandardMaterial({
-    color: 0x161a21,
-    roughness: 0.92,
-    metalness: 0.01,
+    color: 0x262c37,
+    roughness: 0.88,
+    metalness: 0.02,
     side: THREE.FrontSide,
   });
   cuffHemMat.name = 'GloveCuffHem';
 
   const cuffBackingMat = new THREE.MeshStandardMaterial({
-    color: 0x0e1116,
-    roughness: 0.96,
+    color: 0x212630,
+    roughness: 0.94,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
@@ -937,12 +938,13 @@ export function createFpvGlove(THREE, side = 'left', sharedAssets = null) {
 
     const tprArmorMat = applySunsetRimLight(
       new THREE.MeshStandardMaterial({
-        color: 0x1e232c,
+        color: 0x2e3542,
         normalMap: textures.tpr.normalMap,
         normalScale: new THREE.Vector2(0.55, 0.55),
         roughnessMap: textures.tpr.roughnessMap,
-        roughness: 0.42,
-        metalness: 0.18,
+        roughness: 0.36,
+        metalness: 0.24,
+        envMapIntensity: 1.15,
       }),
       'fpv-glove-tpr-rim-v2',
       { intensity: 0.34, power: 2.40 }
@@ -951,9 +953,9 @@ export function createFpvGlove(THREE, side = 'left', sharedAssets = null) {
 
     const neopreneMat = applySunsetRimLight(
       new THREE.MeshStandardMaterial({
-        color: 0x1a1e26,
-        roughness: 0.90,
-        metalness: 0.02,
+        color: 0x292f3b,
+        roughness: 0.86,
+        metalness: 0.03,
         side: THREE.FrontSide,
         bumpMap: textures.backhand.bumpMap,
         bumpScale: 0.0008,
@@ -965,9 +967,9 @@ export function createFpvGlove(THREE, side = 'left', sharedAssets = null) {
 
     const velcroMat = applySunsetRimLight(
       new THREE.MeshStandardMaterial({
-        color: 0x15181f,
-        roughness: 0.92,
-        metalness: 0.01,
+        color: 0x252b36,
+        roughness: 0.88,
+        metalness: 0.02,
         side: THREE.FrontSide,
       }),
       'fpv-glove-velcro-rim-v4',
@@ -976,16 +978,16 @@ export function createFpvGlove(THREE, side = 'left', sharedAssets = null) {
     velcroMat.name = 'GloveVelcro';
 
     const cuffHemMat = new THREE.MeshStandardMaterial({
-      color: 0x161a21,
-      roughness: 0.92,
-      metalness: 0.01,
+      color: 0x262c37,
+      roughness: 0.88,
+      metalness: 0.02,
       side: THREE.FrontSide,
     });
     cuffHemMat.name = 'GloveCuffHem';
 
     const cuffBackingMat = new THREE.MeshStandardMaterial({
-      color: 0x0e1116,
-      roughness: 0.96,
+      color: 0x212630,
+      roughness: 0.94,
       metalness: 0.0,
       side: THREE.DoubleSide,
     });

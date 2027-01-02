@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from '../TSLMaterialUtils.js';
+import { createCloudShadowOverlayTSL, createSunbeamShaftTSL } from '../TSLEnvironmentShaders.js';
 /**
  * AlpineCloudShadowsVFX.js
  * 100% offline, standalone Three.js ES module for APEX DH-29.
@@ -306,7 +308,7 @@ export function createCloudShadowOverlayMesh(THREE, getHeight, size = 90, option
     uEdgeFeather: { value: options.edgeFeather !== undefined ? options.edgeFeather : 0.28 },
   };
 
-  const material = new THREE.ShaderMaterial({
+  const material = (isNodeRendererActive() && createCloudShadowOverlayTSL(sharedUniforms, options)) || new THREE.ShaderMaterial({
     uniforms,
     vertexShader: OVERLAY_VERT,
     fragmentShader: OVERLAY_FRAG,
@@ -511,7 +513,7 @@ export function createAlpineCloudShadowsVFX(THREE, options = {}) {
     const len = spec.len;
 
     const geo = new THREE.CylinderGeometry(topR, botR, len, radialSegs, heightSegs, true);
-    const mat = new THREE.ShaderMaterial({
+    const mat = (isNodeRendererActive() && createSunbeamShaftTSL(spec, currentPreset, colorTop, colorBottom)) || new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
         uPhase: { value: spec.phase },
@@ -607,6 +609,10 @@ export function createAlpineCloudShadowsVFX(THREE, options = {}) {
       elapsedTime += dt;
     }
     uniforms.uCloudTime.value = elapsedTime;
+    if (overlayMesh && overlayMesh.material && overlayMesh.material.uniforms && overlayMesh.material.uniforms.uCloudTime && overlayMesh.material.uniforms.uCloudTime !== uniforms.uCloudTime) {
+      overlayMesh.material.uniforms.uCloudTime.value = elapsedTime;
+      overlayMesh.material.uniforms.uCloudStrength.value = uniforms.uCloudStrength.value;
+    }
 
     const windX = uniforms.uCloudWindX.value;
     const windZ = uniforms.uCloudWindZ.value;

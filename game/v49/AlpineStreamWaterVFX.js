@@ -1,3 +1,5 @@
+import { isNodeRendererActive } from '../TSLMaterialUtils.js';
+import { createAlpineStreamTSL, createAlpineCascadeTSL } from '../TSLEnvironmentShaders.js';
 /**
  * AlpineStreamWaterVFX.js
  * 100% offline, standalone Three.js ES module for a photorealistic living
@@ -785,7 +787,10 @@ export function createAlpineStreamWater(THREE, options = {}) {
     uBoulders: { value: boulders },
   };
 
-  const streamMat = new THREE.ShaderMaterial({
+  const tslStreamMat = isNodeRendererActive()
+    ? createAlpineStreamTSL({ flowSpeed, length, width, qualityLevel: preset.level, sunDir })
+    : null;
+  const streamMat = tslStreamMat || new THREE.ShaderMaterial({
     uniforms: streamUniforms,
     vertexShader: STREAM_VERTEX_SHADER,
     fragmentShader: STREAM_FRAGMENT_SHADER,
@@ -793,6 +798,7 @@ export function createAlpineStreamWater(THREE, options = {}) {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  const activeStreamUniforms = tslStreamMat ? tslStreamMat.uniforms : streamUniforms;
 
   const mesh = new THREE.Mesh(streamGeo, streamMat);
   mesh.name = 'AlpineStreamRibbon';
@@ -815,7 +821,10 @@ export function createAlpineStreamWater(THREE, options = {}) {
     uSunDir: { value: sunDir.clone() },
   };
 
-  const cascadeMat = new THREE.ShaderMaterial({
+  const tslCascadeMat = isNodeRendererActive()
+    ? createAlpineCascadeTSL({ flowSpeed, qualityLevel: preset.level, sunDir })
+    : null;
+  const cascadeMat = tslCascadeMat || new THREE.ShaderMaterial({
     uniforms: cascadeUniforms,
     vertexShader: CASCADE_VERTEX_SHADER,
     fragmentShader: CASCADE_FRAGMENT_SHADER,
@@ -823,6 +832,7 @@ export function createAlpineStreamWater(THREE, options = {}) {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  const activeCascadeUniforms = tslCascadeMat ? tslCascadeMat.uniforms : cascadeUniforms;
 
   const cascadeMesh = new THREE.Mesh(cascadeGeo, cascadeMat);
   cascadeMesh.name = 'AlpineStreamCascade';
@@ -839,22 +849,22 @@ export function createAlpineStreamWater(THREE, options = {}) {
     if (disposed) return;
     const step = dt > 0 ? (dt > 0.1 ? 0.1 : dt) : 0.0;
     elapsed += step;
-    streamUniforms.uTime.value = elapsed;
-    cascadeUniforms.uTime.value = elapsed;
+    activeStreamUniforms.uTime.value = elapsed;
+    activeCascadeUniforms.uTime.value = elapsed;
   }
 
   function setSunDirection(dir) {
     writeSunDirection(_tmpSun, dir);
-    streamUniforms.uSunDir.value.copy(_tmpSun);
-    cascadeUniforms.uSunDir.value.copy(_tmpSun);
+    activeStreamUniforms.uSunDir.value.copy(_tmpSun);
+    activeCascadeUniforms.uSunDir.value.copy(_tmpSun);
   }
 
   function setQuality(q) {
     const next = QUALITY_PRESETS[q];
     if (!next || q === currentQualityKey) return;
     currentQualityKey = q;
-    streamUniforms.uQuality.value = next.level;
-    cascadeUniforms.uQuality.value = next.level;
+    activeStreamUniforms.uQuality.value = next.level;
+    activeCascadeUniforms.uQuality.value = next.level;
   }
 
   function dispose() {

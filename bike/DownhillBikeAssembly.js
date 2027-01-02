@@ -768,6 +768,12 @@ export function buildDownhillBike(THREE, opts = {}) {
   // Pre-allocated dust color state (zero per-frame allocations)
   const loamColor = new THREE.Color(TRAIL_LOAM_HEX);
   let currentDirtLevel = 0;
+  let trailDirtUniform = null;
+
+  function setTrailDirtUniform(u) {
+    trailDirtUniform = u || null;
+    if (trailDirtUniform) trailDirtUniform.value = currentDirtLevel;
+  }
 
   /**
    * Progressively applies directional bottom-up alpine trail loam/dust across wheels,
@@ -776,6 +782,7 @@ export function buildDownhillBike(THREE, opts = {}) {
   function setDirtLevel(level) {
     const t = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0));
     currentDirtLevel = t;
+    if (trailDirtUniform) trailDirtUniform.value = t;
     if (wheels && typeof wheels.setDirtLevel === 'function') {
       wheels.setDirtLevel(t);
     }
@@ -1317,6 +1324,7 @@ export function buildDownhillBike(THREE, opts = {}) {
     setRiderVisible,
     setFpvArmsVisible,
     setDirtLevel,
+    setTrailDirtUniform,
     resetDirt,
     resetAnim,
     getDirtLevel: () => currentDirtLevel,

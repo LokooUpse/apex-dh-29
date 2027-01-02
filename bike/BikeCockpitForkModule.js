@@ -1002,20 +1002,20 @@ export function buildCockpitAndFork(THREE, pbr = {}) {
     });
 
   const matteRubberMat = new THREE.MeshStandardMaterial({
-    color: 0x282c34,
-    roughness: 0.86,
+    color: 0x313743,
+    roughness: 0.80,
     metalness: 0.04,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.82,
   });
 
   // v45 matte-black braided-polymer hydraulic hose & shift housing material
   const hoseMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2228,
+    color: 0x2f3541,
     bumpMap: braidedHoseBump || null,
     bumpScale: 0.0014,
-    roughness: 0.62,
-    metalness: 0.12,
-    envMapIntensity: 0.78,
+    roughness: 0.52,
+    metalness: 0.16,
+    envMapIntensity: 0.92,
   });
 
   // v45 dynamic alpine mud splatter overlay material (zero-alloc opacity modulation)

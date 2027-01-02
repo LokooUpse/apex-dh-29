@@ -1689,6 +1689,11 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
   manifest.bridgeZone.creekX = bridgeFrame.cx;
   manifest.bridgeZone.creekY = bridgeFrame.baseY - 1.08;
   manifest.bridgeZone.creekZ = BRIDGE_ZONE.zCenter;
+  manifest.bridgeZone.baseY = bridgeFrame.baseY;
+  manifest.bridgeZone.deckSlope = bridgeFrame.deckSlope;
+  manifest.bridgeZone.halfLen = bridgeFrame.halfLen;
+  manifest.bridgeZone.halfWidth = bridgeFrame.halfWidth;
+  manifest.bridgeZone.yaw = bridgeFrame.yaw;
   manifest.jumpZones = jumpZones;
 
   const rockGardenColliderList = [];
@@ -1942,23 +1947,8 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
     }
   }
 
-  // Creek water strip at bottom of bridge gully
-  const creekGeo = new THREE.PlaneGeometry(38, 3.2, 8, 1);
-  creekGeo.rotateX(-Math.PI / 2);
-  const creekMat = new THREE.MeshStandardMaterial({
-    color: 0x2b5060,
-    roughness: 0.14,
-    metalness: 0.25,
-    transparent: true,
-    opacity: 0.78,
-  });
-  const creekMesh = new THREE.Mesh(creekGeo, creekMat);
-  creekMesh.position.set(bridgeFrame.cx, bridgeFrame.baseY - 1.08, BRIDGE_ZONE.zCenter);
-  creekMesh.rotation.y = bridgeFrame.yaw;
-  creekMesh.name = 'BridgeCreekWater';
-  rootGroup.add(creekMesh);
-  disposables.geometries.push(creekGeo);
-  disposables.materials.push(creekMat);
+  // Legacy BridgeCreekWater plane removed in v49.1 — V49WorldManager mounts
+  // the perpendicular AlpineStreamWaterVFX creek + waterfall directly in this gully.
 
   // -------------------------------------------------------------------------
   // 5. Place Dynamic Trail Features & Signature Roseline Accents
@@ -2366,13 +2356,8 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
     }
   }
 
-  // North-Shore Wooden Bridge + approach sign
-  placeOnTerrain(bridgeVars.northShoreBridge, BRIDGE_ZONE.zCenter, 0, {
-    yOverride: bridgeFrame.baseY,
-    yaw: bridgeFrame.yaw,
-    rotX: Math.atan(bridgeFrame.deckSlope) * -1,
-    scale: { x: bridgeFrame.halfWidth / 0.90, y: 1, z: bridgeFrame.halfLen / 3.2 },
-  });
+  // North-Shore Wooden Bridge mesh is mounted by V49WorldManager (TrailFlexingPlanks)
+  // at exact bridgeFrame coordinates; side rail colliders & approach sign stay here.
   // Register wooden bridge side railings / beams spaced ~1.4m along left & right edges
   {
     const railLat = bridgeFrame.halfWidth + 0.15;
@@ -3713,15 +3698,10 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
         _localScratch.lz >= -bridgeFrame.halfLen &&
         _localScratch.lz <= bridgeFrame.halfLen
       ) {
-        const bridgeAssetScale = bridgeGetSurfaceY !== evalBridgeFallbackY ? (3.2 / bridgeFrame.halfLen) : 1;
-        const localDeckY = finiteOr(bridgeGetSurfaceY(_localScratch.lz * bridgeAssetScale), evalBridgeFallbackY(_localScratch.lz));
-        const deckY = bridgeFrame.baseY + localDeckY + _localScratch.lz * bridgeFrame.deckSlope;
+        // v49.1: flat flexing plank deck at bridgeFrame.baseY + lz * deckSlope (1:1 with TrailFlexingPlanks)
+        const deckY = bridgeFrame.baseY + _localScratch.lz * bridgeFrame.deckSlope;
         if (deckY >= y - 0.10) {
-          const eps = 0.08;
-          const dY =
-            finiteOr(bridgeGetSurfaceY((_localScratch.lz + eps) * bridgeAssetScale), evalBridgeFallbackY(_localScratch.lz + eps)) -
-            finiteOr(bridgeGetSurfaceY((_localScratch.lz - eps) * bridgeAssetScale), evalBridgeFallbackY(_localScratch.lz - eps));
-          const slopeLocal = dY / (2 * eps) + bridgeFrame.deckSlope;
+          const slopeLocal = bridgeFrame.deckSlope;
           rotateLocalNormalToWorldInto(0, 1, -slopeLocal, bridgeFrame.yaw, _normalScratch);
           y = deckY;
           nx = _normalScratch.nx;
@@ -3909,9 +3889,7 @@ export function createDownhillTrack(THREE, trailAssets = {}, options = {}) {
         _localScratch.lz >= -bridgeFrame.halfLen &&
         _localScratch.lz <= bridgeFrame.halfLen
       ) {
-        const bridgeAssetScale = bridgeGetSurfaceY !== evalBridgeFallbackY ? (3.2 / bridgeFrame.halfLen) : 1;
-        const localDeckY = finiteOr(bridgeGetSurfaceY(_localScratch.lz * bridgeAssetScale), evalBridgeFallbackY(_localScratch.lz));
-        const deckY = bridgeFrame.baseY + localDeckY + _localScratch.lz * bridgeFrame.deckSlope;
+        const deckY = bridgeFrame.baseY + _localScratch.lz * bridgeFrame.deckSlope;
         if (deckY >= y - 0.10) y = Math.max(y, deckY);
       }
     }

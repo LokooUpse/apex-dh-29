@@ -165,7 +165,7 @@ export const TRACK_CATALOG = [
     atmosphere: {
       preset: 'golden-alpine',
       sunColor: 0xffd196,
-      sunIntensity: 3.35,
+      sunIntensity: 3.15,
       fogColor: 0xc9b8c8,
       fogDensity: 0.0020,
       skyTop: 0x5c7ca8,
@@ -322,7 +322,7 @@ export const TRACK_CATALOG = [
     atmosphere: {
       preset: 'crisp-dawn',
       sunColor: 0xfff0dc,
-      sunIntensity: 3.15,
+      sunIntensity: 2.95,
       fogColor: 0xb7c9dc,
       fogDensity: 0.0019,
       skyTop: 0x3b6396,
@@ -481,7 +481,7 @@ export const TRACK_CATALOG = [
     atmosphere: {
       preset: 'amber-dusk',
       sunColor: 0xffb370,
-      sunIntensity: 3.55,
+      sunIntensity: 3.30,
       fogColor: 0xc29e96,
       fogDensity: 0.0021,
       skyTop: 0x454e7a,

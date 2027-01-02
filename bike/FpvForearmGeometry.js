@@ -32,7 +32,7 @@ const TEXTURE_SIZE = 512;
 const FOREARM_LENGTH = 0.34;
 const ROSE_HEX = '#e04a82';
 const ROSE_INT = 0xe04a82;
-const CHARCOAL_HEX = '#22262e';
+const CHARCOAL_HEX = '#2c323e';
 const STONE_CREAM_HEX = '#e4dfd6';
 
 // ---------------------------------------------------------------------------
@@ -465,7 +465,7 @@ function createCarbonGuardTextures(THREE) {
       const sheen = across * along;
 
       // Dark matte Cordura-carbon tone
-      const base = isWarp ? 22 + sheen * 32 : 17 + sheen * 22;
+      const base = isWarp ? 40 + sheen * 34 : 32 + sheen * 24;
       const rough = isWarp ? 164 - sheen * 38 : 186 - sheen * 28;
 
       const idx = (y * W + x) * 4;
@@ -521,7 +521,7 @@ function createRibCuffTextures(THREE) {
       const noise = (rng() - 0.5) * 0.03;
 
       const h = clamp01(0.25 + rib * 0.58 + stitch + noise);
-      const shade = Math.max(0, Math.min(255, Math.round(24 + h * 18)));
+      const shade = Math.max(0, Math.min(255, Math.round(38 + h * 22)));
       const rough = Math.max(0, Math.min(255, Math.round(234 - h * 24)));
 
       const idx = (y * W + x) * 4;
@@ -991,8 +991,9 @@ function createForearmMaterials(THREE, jerseyTex, carbonTex, cuffTex) {
       normalMap: carbonTex.normalMap || null,
       normalScale: new THREE.Vector2(0.72, 0.72),
       roughnessMap: carbonTex.roughnessMap || null,
-      roughness: carbonTex.roughnessMap ? 1.0 : 0.68,
-      metalness: 0.16,
+      roughness: carbonTex.roughnessMap ? 1.0 : 0.62,
+      metalness: 0.18,
+      envMapIntensity: 1.15,
       side: THREE.DoubleSide,
     }),
     'fpv-forearm-carbon-fresnel-v2',
@@ -1012,8 +1013,8 @@ function createForearmMaterials(THREE, jerseyTex, carbonTex, cuffTex) {
 
   const lining = new THREE.MeshStandardMaterial({
     name: 'FpvInnerLiningMat',
-    color: 0x0b0d11,
-    roughness: 0.97,
+    color: 0x212630,
+    roughness: 0.94,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
